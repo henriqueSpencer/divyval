@@ -12,7 +12,9 @@ Uso:
   python3 collector/whatsapp_news.py --list-groups        # descobre o nome/JID do grupo
   python3 collector/whatsapp_news.py --dry-run            # mostra o que enviaria
   python3 collector/whatsapp_news.py                      # envia os últimos 3 dias
-  python3 collector/whatsapp_news.py --days 45            # carga inicial
+
+O servidor só guarda os últimos 3 dias (o que passar disso é ignorado/apagado, salvo o que foi
+marcado com estrela). PDFs e outros documentos do grupo são enviados junto, até max_file_mb cada.
 
 Config em collector/config.local.json (fora do git) — veja config.example.json.
 O esquema do banco não é documentado pelo WhatsApp: se uma atualização do app renomear colunas,
@@ -21,6 +23,7 @@ O esquema do banco não é documentado pelo WhatsApp: se uma atualização do ap
 import argparse
 import base64
 import json
+import mimetypes
 import re
 import sqlite3
 import sys
@@ -30,7 +33,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DB_PATH = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
+WA_DIR = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
+DB_PATH = WA_DIR / "ChatStorage.sqlite"
+MEDIA_ROOT = WA_DIR / "Message"     # ZMEDIALOCALPATH é relativo a esta pasta ("Media/<jid>/…")
 APPLE_EPOCH = 978307200          # ZMESSAGEDATE conta segundos desde 2001-01-01 UTC
 # ZMESSAGETYPE: 0 texto · 1 imagem · 7 link com prévia · 8 documento (os demais são ignorados)
 KIND = {0: "text", 1: "image", 7: "link", 8: "doc"}
@@ -79,7 +84,8 @@ def split_title(text, preview_title):
 def fetch_items(con, jid, since_apple, source):
     rows = con.execute(
         """
-        SELECT m.ZSTANZAID, m.ZMESSAGETYPE, m.ZMESSAGEDATE, m.ZTEXT, i.ZTITLE
+        SELECT m.ZSTANZAID, m.ZMESSAGETYPE, m.ZMESSAGEDATE, m.ZTEXT, i.ZTITLE,
+               i.ZAUTHORNAME, i.ZMEDIALOCALPATH, i.ZFILESIZE
         FROM ZWAMESSAGE m
         JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
         LEFT JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM
@@ -90,17 +96,19 @@ def fetch_items(con, jid, since_apple, source):
         (jid, since_apple),
     ).fetchall()
     items = []
-    for stanza, mtype, mdate, text, media_title in rows:
+    for stanza, mtype, mdate, text, media_title, fname, lpath, fsize in rows:
         kind = KIND[mtype]
+        extra = {}
         if kind == "image":                 # imagem: o conteúdo é a legenda; sem legenda não há o que ler
             text, media_title = media_title, None
             if not (text or "").strip():
                 continue
         if kind == "doc":
-            title = clean_title(text or media_title or "")
-            if not title:                   # PDF sem nome de arquivo: nada a mostrar enquanto não há o arquivo
-                continue
+            # o nome original do arquivo fica em ZAUTHORNAME (às vezes em ZTEXT); o do disco é um UUID
+            name = (fname or text or media_title or "").strip()
+            title = clean_title(re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name).replace("_", " ")) or "Documento"
             body = None
+            extra = {"file_size": fsize, "_path": lpath, "_name": name}
         else:
             if not (text or "").strip():
                 continue
@@ -114,21 +122,53 @@ def fetch_items(con, jid, since_apple, source):
             "title": title,
             "body": body or None,
             "url": m.group(0).rstrip(".,;)") if m else None,
+            **extra,
         })
     return items
 
 
-def post(cfg, items):
+def call(cfg, method, path, data, ctype, timeout=60):
     req = urllib.request.Request(
-        cfg["api_url"].rstrip("/") + "/api/news-ingest",
-        data=json.dumps({"items": items}).encode("utf-8"),
-        headers={"content-type": "application/json", "user-agent": "divyval-news-collector"},
-        method="POST",
+        cfg["api_url"].rstrip("/") + path, data=data, method=method,
+        headers={"content-type": ctype, "user-agent": "divyval-news-collector"},
     )
     if cfg.get("password"):
         req.add_header("authorization", "Basic " + base64.b64encode((":" + cfg["password"]).encode()).decode())
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def post(cfg, items):
+    # chaves com "_" (caminho local do arquivo) são só do coletor: não vão para o servidor
+    clean = [{k: v for k, v in it.items() if not k.startswith("_")} for it in items]
+    return call(cfg, "POST", "/api/news-ingest", json.dumps({"items": clean}).encode("utf-8"), "application/json")
+
+
+def upload_files(cfg, items, need):
+    """Envia os documentos que o servidor disse não ter ainda (need_file), até max_file_mb cada."""
+    by_ext = {it["ext_id"]: it for it in items}
+    limit = float(cfg.get("max_file_mb", 20)) * 1024 * 1024
+    ok = big = missing = failed = 0
+    for n in need:
+        it = by_ext.get(n["ext_id"])
+        if not it or not it.get("_path"):
+            missing += 1
+            continue
+        f = MEDIA_ROOT / it["_path"]
+        if not f.is_file():                  # ainda não baixado pelo WhatsApp Desktop
+            missing += 1
+            continue
+        if f.stat().st_size > limit:
+            big += 1
+            continue
+        ctype = mimetypes.guess_type(it.get("_name") or f.name)[0] or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        try:
+            call(cfg, "PUT", f"/api/news-file/{n['id']}", f.read_bytes(), ctype, timeout=300)
+            ok += 1
+        except Exception as e:               # um arquivo com problema não derruba os outros; a próxima execução tenta de novo
+            failed += 1
+            print(f"  falhou o envio de {it['title'][:60]}: {e}")
+    print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 20)} MB · {missing} sem arquivo local · {failed} com erro")
 
 
 def main():
@@ -162,10 +202,14 @@ def main():
         for it in items[-8:]:
             print(f"  {it['published_at'][:16]} [{it['kind']}] {(it['title'] or '')[:90]}")
         return
-    sent = 0
+    sent, need = 0, []
     for i in range(0, len(items), 200):
-        sent += post(cfg, items[i:i + 200]).get("received", 0)
+        r = post(cfg, items[i:i + 200])
+        sent += r.get("received", 0)
+        need += r.get("need_file", [])
     print(f"enviados: {sent} → {cfg['api_url']}")
+    if need:
+        upload_files(cfg, items, need)
 
 
 if __name__ == "__main__":

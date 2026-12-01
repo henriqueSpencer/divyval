@@ -24,6 +24,8 @@ const CSS=`
 .ntk{font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:500;padding:2px 7px;border-radius:6px;background:var(--accent-soft);color:var(--accent);}
 .ntk.mine{background:var(--worth-soft);color:var(--worth);}
 .ntk:hover{text-decoration:underline;}
+.nfile{font-family:'Space Grotesk','Inter',sans-serif;font-size:13px;font-weight:600;color:var(--accent-2);padding:3px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);}
+.nfile:hover{border-color:var(--accent);}
 .nkind{font-size:11px;color:var(--text-mute);border:1px solid var(--border);border-radius:6px;padding:1px 6px;}
 .nstar{background:none;border:0;cursor:pointer;color:var(--text-mute);padding:2px;border-radius:8px;line-height:0;}
 .nstar:hover{color:var(--worth);}
@@ -46,6 +48,7 @@ const st=document.createElement("style");st.textContent=CSS;document.head.append
 
 const N={items:[],more:false,loading:false,filter:"all",q:"",open:new Set(),seq:0,fii:null};
 try{const f=localStorage.getItem("news.filter.v1");if(f)N.filter=f;}catch(e){}
+// O servidor só guarda ~3 dias (KEEP_DAYS em functions/_lib/news.js); o que tem estrela fica.
 const FILTERS=[["all","Todas"],["cart","Carteira"],["watch","Monitoradas"],["unread","Não lidas"],["saved","Salvas"],["doc","PDFs"]];
 
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -81,14 +84,17 @@ function itemHtml(it,mine){
   const tks=(it.tickers||[]).map(t=>`<a class="ntk${mine.has(t)?' mine':''}" href="${tickerHref(t)}" title="${mine.has(t)?'Na sua carteira/monitoradas — ':''}abrir ${t}">${t}</a>`).join("");
   const kind=KIND_LBL[it.kind]?`<span class="nkind">${KIND_LBL[it.kind]}</span>`:"";
   const src=it.url?`<a class="nitem-src" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Abrir a fonte ↗</a>`:"";
-  const body=it.kind==="doc"?`<p style="color:var(--text-mute)">PDF enviado no grupo — abrir o arquivo por aqui ainda não está disponível (próxima etapa).</p>`
-    :(onlyLink?"":fmtBody(it.body||""))+src;
+  const isDoc=it.kind==="doc",mb=it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
+  // documento: com arquivo no storage vira link direto (abre o PDF em nova aba); sem arquivo, diz por quê
+  const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir ${mb?"· "+mb:""} ↗</a>`
+    :`<span class="nkind" title="Arquivos acima do limite do coletor (max_file_mb) ou ainda não baixados pelo WhatsApp Desktop não são guardados">${it.file_size>20*1048576?"grande demais ("+mb+") — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
+  const body=isDoc?"":(onlyLink?"":fmtBody(it.body||""))+src;
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
     <div class="nitem-head">
       <span class="nitem-time">${hm}</span>
       <div><div class="nitem-title">${esc(it.title||exc.slice(0,110)||"(sem título)")}</div>
         ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}
-        ${(tks||kind)?`<div class="nitem-meta">${tks}${kind}</div>`:""}</div>
+        ${(tks||kind||file)?`<div class="nitem-meta">${tks}${isDoc?file:kind}</div>`:""}</div>
       <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar para depois'}" aria-label="Salvar">${STAR}</button>
     </div>
     <div class="nitem-body">${body}</div>
@@ -106,7 +112,7 @@ function draw(){
   if(N.loading&&!N.items.length){box.innerHTML='<div class="news-empty">Carregando…</div>';return;}
   if(N.error){box.innerHTML=`<div class="news-empty">${esc(N.error)}</div>`;return;}
   if(!N.items.length){
-    const why={cart:"Nenhuma notícia cita ativos da sua carteira.",watch:"Nenhuma notícia cita ativos monitorados.",unread:"Tudo lido.",saved:"Nada salvo ainda — toque na estrela de uma notícia para guardar.",doc:"Nenhum PDF."}[N.filter]
+    const why={cart:"Nenhuma notícia cita ativos da sua carteira.",watch:"Nenhuma notícia cita ativos monitorados.",unread:"Tudo lido.",saved:"Nada salvo ainda — toque na estrela de uma notícia para guardar.",doc:"Nenhum PDF nos últimos dias."}[N.filter]
       ||(N.q?"Nada encontrado para essa busca.":"Ainda não há notícias. Rode o coletor: python3 collector/whatsapp_news.py");
     box.innerHTML=`<div class="news-empty">${why}</div>`;return;}
   const mine=new Set([...cartTickers(),...watchTickers()]);
@@ -151,9 +157,12 @@ function wire(){
     if(e.target.closest("#newsMoreBtn")){load(true);return;}
     const star=e.target.closest("[data-star]");
     if(star){const it=N.items.find(x=>x.id==star.dataset.star);if(!it)return;const was=it.saved;it.saved=!was;draw();patchItem(it.id,{saved:it.saved},()=>{it.saved=was;});return;}
+    const fl=e.target.closest("[data-file]");            // abrir o PDF conta como leitura (o href segue normalmente)
+    if(fl){const it=N.items.find(x=>x.id==fl.dataset.file);if(it&&!it.read_at){it.read_at=new Date().toISOString();fl.closest(".nitem").classList.remove("unread");patchItem(it.id,{read:true},()=>{it.read_at=null;});}return;}
     if(e.target.closest("a"))return;                      // links (ticker, fonte) seguem o href
     const head=e.target.closest(".nitem-head");
     if(head){const art=head.parentElement,id=+art.dataset.id,it=N.items.find(x=>x.id===id);if(!it)return;
+      if(it.kind==="doc")return;                          // documento não tem corpo p/ expandir: o link "Abrir" é a ação
       if(N.open.has(id)){N.open.delete(id);art.classList.remove("open");return;}
       N.open.add(id);art.classList.add("open");
       if(!it.read_at){it.read_at=new Date().toISOString();art.classList.remove("unread");patchItem(id,{read:true},()=>{it.read_at=null;});}

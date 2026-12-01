@@ -4,13 +4,13 @@ import { sel } from "../_lib/db.js";
 // GET /api/news — feed de notícias, mais recentes primeiro.
 //   limit (≤100, padrão 50) · before=<ISO> (paginação por cursor em published_at)
 //   q=<texto> (título ou corpo, ilike) · tickers=PETR4,VALE3 (cita QUALQUER um)
-//   unread=1 · saved=1 · kind=doc (PDFs; por padrão ficam fora do feed porque ainda não há o arquivo)
+//   unread=1 · saved=1 · kind=doc (PDFs/documentos; ficam fora do feed padrão p/ não afogar as notícias)
 // Resposta: { items:[…], more:bool }
 export async function onRequestGet(context) {
   const u = new URL(context.request.url).searchParams;
   const limit = Math.min(100, Math.max(1, parseInt(u.get("limit") || "50", 10) || 50));
   const p = [
-    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved",
+    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved,file_path,file_size",
     "order=published_at.desc,id.desc",
     `limit=${limit + 1}`,
   ];

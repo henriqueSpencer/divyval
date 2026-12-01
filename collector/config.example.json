@@ -1,6 +1,7 @@
 {
   "group_jid": "0000000000000000000@g.us",
   "source": "whatsapp",
+  "max_file_mb": 20,
   "api_url": "http://localhost:8788",
   "password": ""
 }

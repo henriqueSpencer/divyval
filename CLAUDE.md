@@ -104,13 +104,22 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   futura (newsletter por e-mail, RSS) entra pela mesma porta, mudando só o `source`.
 - **Tickers:** extraídos na ingestão (`_lib/news.js`) por regex e **validados contra o universo**
   (`stocks` + `FII_UNIVERSE`). Só pega ticker explícito (PETR4); menção só por nome ("Suzano") ainda não.
+- **Retenção de 3 dias (pedido do usuário — o grupo manda ~150 itens e 100–500 MB de PDF por dia):**
+  `KEEP_DAYS` em `_lib/news.js`. A ingestão **ignora** item mais velho que isso e, a cada chamada,
+  `purgeOld()` apaga o que passou do prazo — linha **e** arquivo. **Exceção: o que tem estrela (`saved`)
+  fica**, com o arquivo. Não há cron: se o coletor parar, o feed não esvazia sozinho.
+- **PDFs/documentos:** vão para o **Supabase Storage**, bucket **privado `news-files`** (objeto = id da
+  notícia, limite 25 MB), servidos só por `GET /api/news-file/{id}` (atrás da auth do app). A ingestão
+  devolve `need_file` (documentos sem arquivo) e o coletor envia cada um em `PUT /api/news-file/{id}`,
+  até `max_file_mb` (config, padrão 20 — cobre ~93% dos arquivos; os maiores ficam só com o nome).
+  Medido: ~280 MB para 3 dias (free tier = 1 GB). R2 seria a alternativa, mas não está habilitado na
+  conta (exige cartão). O nome original do arquivo vem de `ZWAMEDIAITEM.ZAUTHORNAME`; o arquivo, de
+  `…/Message/` + `ZMEDIALOCALPATH`.
 - **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
-  `kind=doc`; PDFs ficam fora do feed padrão — só o nome do arquivo é ingerido, sem o arquivo),
+  `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,
   **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
-- **Volume:** ~150 itens/dia (~10 MB/mês) → vai precisar de **retenção** (apagar não-salvas antigas)
-  antes de pesar nos 500 MB do free tier.
-- **Falta:** agendar o coletor (launchd) apontando p/ prod após o deploy; PDFs (storage); apelidos de
+- **Falta:** agendar o coletor (launchd) apontando p/ prod após o deploy; apelidos de
   empresa p/ casar por nome; card de notícias no detalhe da ação; newsletter por e-mail.
 
 ## Arquitetura (Cloudflare Pages + Functions)
