@@ -834,13 +834,16 @@ button{font-family:inherit;}
 
     <!-- NOTÍCIAS (código em news.js, carregado sob demanda) -->
     <section class="view" id="view-noticias" hidden>
-      <div class="news-wrap">
+      <div class="news-wrap" id="newsWrap">
+       <div class="news-col">
         <div class="page-head"><div>
           <h1>Notícias</h1>
           <p>O que chegou nas suas fontes, em formato de leitura — com os ativos citados cruzados com a sua carteira e monitoradas.</p>
         </div></div>
         <div class="news-tools"><span id="newsChips" style="display:contents"></span><input class="news-search" id="newsSearch" type="search" placeholder="Buscar no título ou no texto…" autocomplete="off"></div>
         <div id="newsList"></div>
+       </div>
+       <aside class="news-reader" id="newsReader" hidden></aside>
       </div>
     </section>
 

@@ -6,8 +6,8 @@ import { validTickers, extractTickers, KINDS, clip, cutoffIso, purgeOld } from "
 // Idempotente: upsert por (source, ext_id) — reenviar o mesmo lote não duplica e NÃO mexe em
 // read_at/saved/file_path (essas colunas não vão no payload). Auth = a do app (o coletor usa Basic).
 // Itens mais velhos que a retenção (KEEP_DAYS) são ignorados, e cada chamada dispara a limpeza.
-// Resposta: { received, skipped_old, need_file:[{id, ext_id}] } — documentos ainda sem arquivo no
-// storage; o coletor envia cada um em PUT /api/news-file/{id}.
+// Resposta: { received, skipped_old, need_file:[{id, ext_id}], need_thumb:[…] } — documentos ainda sem
+// arquivo / sem capa no storage; o coletor envia em PUT /api/news-file/{id} e …/{id}?thumb=1.
 export async function onRequestPost(context) {
   const env = context.env;
   const body = await context.request.json().catch(() => null);
@@ -40,7 +40,7 @@ export async function onRequestPost(context) {
 
   const key = env.SUPABASE_SERVICE_KEY || env.SUPABASE_KEY;
   if (!rows.length) { await purgeOld(env); return json({ ok: true, received: 0, skipped_old: skipped, need_file: [] }); }
-  const r = await fetch(`${env.SUPABASE_URL}/rest/v1/news_item?on_conflict=source,ext_id&select=id,ext_id,kind,file_path`, {
+  const r = await fetch(`${env.SUPABASE_URL}/rest/v1/news_item?on_conflict=source,ext_id&select=id,ext_id,kind,file_path,thumb_path`, {
     method: "POST",
     headers: {
       apikey: key, Authorization: "Bearer " + key, "content-type": "application/json",
@@ -54,5 +54,6 @@ export async function onRequestPost(context) {
   return json({
     ok: true, received: rows.length, skipped_old: skipped,
     need_file: saved.filter((x) => x.kind === "doc" && !x.file_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
+    need_thumb: saved.filter((x) => x.kind === "doc" && !x.thumb_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
   });
 }

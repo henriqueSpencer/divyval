@@ -26,6 +26,8 @@ import json
 import mimetypes
 import re
 import sqlite3
+import subprocess
+import tempfile
 import sys
 import urllib.parse
 import urllib.request
@@ -171,6 +173,43 @@ def upload_files(cfg, items, need):
     print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 20)} MB · {missing} sem arquivo local · {failed} com erro")
 
 
+def make_thumb(pdf, tmp):
+    """JPEG da 1ª página via Quick Look (qlmanage) + sips — ferramentas do próprio macOS."""
+    subprocess.run(["qlmanage", "-t", "-s", "640", "-o", tmp, str(pdf)],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40, check=True)
+    png = Path(tmp) / (pdf.name + ".png")
+    if not png.is_file():
+        return None
+    jpg = Path(tmp) / (pdf.name + ".jpg")
+    subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "70", str(png), "--out", str(jpg)],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40, check=True)
+    data = jpg.read_bytes()
+    png.unlink()
+    jpg.unlink()
+    return data
+
+
+def upload_thumbs(cfg, items, need):
+    """Capa (1ª página) dos documentos que o servidor ainda não tem (need_thumb) — vale também p/ os
+    arquivos grandes demais para subir: a capa é leve."""
+    by_ext = {it["ext_id"]: it for it in items}
+    ok = failed = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in need:
+            it = by_ext.get(n["ext_id"])
+            f = MEDIA_ROOT / it["_path"] if it and it.get("_path") else None
+            if not f or not f.is_file():
+                continue
+            try:
+                data = make_thumb(f, tmp)
+                if data:
+                    call(cfg, "PUT", f"/api/news-file/{n['id']}?thumb=1", data, "image/jpeg")
+                    ok += 1
+            except Exception:                # sem capa o card mostra um marcador; tenta de novo na próxima
+                failed += 1
+    print(f"capas: {ok} enviadas · {failed} com erro")
+
+
 def main():
     ap = argparse.ArgumentParser(description="WhatsApp Desktop (local, só leitura) → DIVYVAL notícias")
     ap.add_argument("--list-groups", action="store_true", help="lista os grupos mais ativos (30 dias) e sai")
@@ -202,14 +241,17 @@ def main():
         for it in items[-8:]:
             print(f"  {it['published_at'][:16]} [{it['kind']}] {(it['title'] or '')[:90]}")
         return
-    sent, need = 0, []
+    sent, need, need_t = 0, [], []
     for i in range(0, len(items), 200):
         r = post(cfg, items[i:i + 200])
         sent += r.get("received", 0)
         need += r.get("need_file", [])
+        need_t += r.get("need_thumb", [])
     print(f"enviados: {sent} → {cfg['api_url']}")
     if need:
         upload_files(cfg, items, need)
+    if need_t:
+        upload_thumbs(cfg, items, need_t)
 
 
 if __name__ == "__main__":

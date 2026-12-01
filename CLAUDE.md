@@ -115,8 +115,16 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   Medido: ~280 MB para 3 dias (free tier = 1 GB). R2 seria a alternativa, mas não está habilitado na
   conta (exige cartão). O nome original do arquivo vem de `ZWAMEDIAITEM.ZAUTHORNAME`; o arquivo, de
   `…/Message/` + `ZMEDIALOCALPATH`.
+- **UI dos PDFs (pedido do usuário, que usa monitor ultrawide):** o filtro "PDFs" é uma **grade de capas**
+  (`cardHtml`, `.pgrid/.pcard`) — a capa é a **1ª página em JPEG**, gerada no Mac pelo coletor
+  (`qlmanage` + `sips`, ~50–100 KB) e guardada em `thumb/{id}` no mesmo bucket (`thumb_path`;
+  `PUT|GET /api/news-file/{id}?thumb=1`; ingestão devolve `need_thumb`). Clicar abre o **leitor lateral**
+  (`#newsReader`, `openDoc`/`drawReader`): iframe com o viewer nativo à direita, sticky, lista à esquerda
+  (`.news-wrap.reading` = grid 2 colunas; `.main` perde o max-width no filtro PDFs via `:has`). ←/→ trocam
+  de documento, Esc fecha; o iframe é **substituído** (não muda `src`) p/ não sujar o histórico do
+  navegador. Abaixo de 1000px não divide: abre em nova aba.
 - **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
-  `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs"),
+  `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs" — e aparecem em "Salvas"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,
   **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
 - **Falta:** agendar o coletor (launchd) apontando p/ prod após o deploy; apelidos de

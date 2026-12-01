@@ -10,12 +10,14 @@ export async function onRequestGet(context) {
   const u = new URL(context.request.url).searchParams;
   const limit = Math.min(100, Math.max(1, parseInt(u.get("limit") || "50", 10) || 50));
   const p = [
-    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved,file_path,file_size",
+    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved,file_path,file_size,thumb_path",
     "order=published_at.desc,id.desc",
     `limit=${limit + 1}`,
   ];
   const kind = u.get("kind");
-  p.push(kind === "doc" ? "kind=eq.doc" : "kind=neq.doc");
+  // documentos têm tela própria (grade de capas); só se misturam às notícias na lista de salvos
+  if (kind === "doc") p.push("kind=eq.doc");
+  else if (u.get("saved") !== "1") p.push("kind=neq.doc");
   const before = u.get("before");
   if (before && !isNaN(new Date(before))) p.push(`published_at=lt.${encodeURIComponent(new Date(before).toISOString())}`);
   if (u.get("unread") === "1") p.push("read_at=is.null");

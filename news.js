@@ -5,7 +5,39 @@
 // local do WhatsApp (collector/whatsapp_news.py → POST /api/news-ingest).
 (function(){
 const CSS=`
-.news-wrap{max-width:780px;}
+.news-col{max-width:780px;min-width:0;}
+/* PDFs: grade de capas ocupando a largura toda; com o leitor aberto vira 2 colunas (lista | leitor fixo) */
+.news-wrap.wide .news-col{max-width:none;}
+.news-wrap.reading{display:grid;grid-template-columns:minmax(360px,1fr) minmax(520px,1100px);gap:22px;align-items:start;}
+.main:has(.news-wrap.wide){max-width:none;}
+.news-reader{position:sticky;top:12px;height:calc(100vh - 24px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;min-width:0;}
+.news-reader[hidden]{display:none;}
+.nrd-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);}
+.nrd-title{flex:1;min-width:0;font-family:'Space Grotesk','Inter',sans-serif;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;}
+.nrd-pos{font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--text-mute);white-space:nowrap;}
+.nrd-btn{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-soft);cursor:pointer;font:inherit;font-size:13px;font-weight:600;}
+.nrd-btn:hover:not(:disabled){color:var(--text);border-color:var(--text-mute);}
+.nrd-btn:disabled{opacity:.35;cursor:default;}
+.nrd-frame{flex:1;width:100%;border:0;background:var(--surface-2);}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:18px 16px;margin-bottom:8px;}
+.pcard{position:relative;cursor:pointer;border-radius:12px;min-width:0;}
+.pcard-cover{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s;}
+.pcard-cover img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;}
+.pcard:hover .pcard-cover{transform:translateY(-2px);box-shadow:var(--shadow-lg);}
+.pcard.sel .pcard-cover{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);}
+.pcard:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+.pcard-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:20px;letter-spacing:.08em;color:var(--text-mute);}
+.pcard.nofile .pcard-cover img{opacity:.55;filter:grayscale(.6);}
+.pcard-flag{position:absolute;left:8px;bottom:8px;right:8px;font-size:11px;font-weight:600;padding:4px 7px;border-radius:6px;background:var(--surface);color:var(--text-soft);border:1px solid var(--border);text-align:center;}
+.pcard-new{position:absolute;top:8px;left:8px;width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--surface);}
+.pcard .nstar{position:absolute;top:5px;right:5px;background:var(--surface);border-radius:50%;padding:5px;box-shadow:var(--shadow);opacity:0;transition:opacity .15s;}
+.pcard:hover .nstar,.pcard .nstar.on,.pcard:focus-within .nstar{opacity:1;}
+.pcard .nstar svg{width:16px;height:16px;}
+.pcard-title{font-family:'Space Grotesk','Inter',sans-serif;font-size:13.5px;line-height:1.3;font-weight:500;color:var(--text-soft);margin-top:9px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;}
+.pcard.unread .pcard-title{font-weight:600;color:var(--text);}
+.pcard-meta{font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--text-mute);margin-top:3px;}
+@media (max-width:999px){.news-wrap.reading{display:block;}.news-reader{display:none!important;}}
+@media (max-width:720px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;}.pcard .nstar{opacity:1;}}
 .news-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px;}
 .news-tools .chip .n{opacity:.7;margin-left:4px;font-family:'IBM Plex Mono',monospace;font-size:11px;}
 .news-search{flex:1 1 180px;min-width:0;font:inherit;font-size:14px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);}
@@ -46,7 +78,7 @@ const CSS=`
 }`;
 const st=document.createElement("style");st.textContent=CSS;document.head.appendChild(st);
 
-const N={items:[],more:false,loading:false,filter:"all",q:"",open:new Set(),seq:0,fii:null};
+const N={items:[],more:false,loading:false,filter:"all",q:"",open:new Set(),seq:0,fii:null,read:null};
 try{const f=localStorage.getItem("news.filter.v1");if(f)N.filter=f;}catch(e){}
 // O servidor só guarda ~3 dias (KEEP_DAYS em functions/_lib/news.js); o que tem estrela fica.
 const FILTERS=[["all","Todas"],["cart","Carteira"],["watch","Monitoradas"],["unread","Não lidas"],["saved","Salvas"],["doc","PDFs"]];
@@ -86,7 +118,7 @@ function itemHtml(it,mine){
   const src=it.url?`<a class="nitem-src" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Abrir a fonte ↗</a>`:"";
   const isDoc=it.kind==="doc",mb=it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
   // documento: com arquivo no storage vira link direto (abre o PDF em nova aba); sem arquivo, diz por quê
-  const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir ${mb?"· "+mb:""} ↗</a>`
+  const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir PDF${mb?" · "+mb:""}</a>`
     :`<span class="nkind" title="Arquivos acima do limite do coletor (max_file_mb) ou ainda não baixados pelo WhatsApp Desktop não são guardados">${it.file_size>20*1048576?"grande demais ("+mb+") — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
   const body=isDoc?"":(onlyLink?"":fmtBody(it.body||""))+src;
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
@@ -100,6 +132,58 @@ function itemHtml(it,mine){
     <div class="nitem-body">${body}</div>
   </article>`;
 }
+const mbOf=it=>it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
+// Card da grade de PDFs: a capa é a 1ª página (JPEG gerado pelo coletor). Sem arquivo no storage
+// (acima do limite do coletor) a capa fica esmaecida com o motivo.
+function cardHtml(it){
+  const hm=new Date(it.published_at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),mb=mbOf(it);
+  const cover=it.thumb_path?`<img loading="lazy" decoding="async" src="/api/news-file/${it.id}?thumb=1" alt="">`:`<span class="pcard-ph">PDF</span>`;
+  const flag=it.file_path?"":`<span class="pcard-flag">${it.file_size>20*1048576?"grande demais — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
+  return `<article class="pcard${it.read_at?'':' unread'}${N.read===it.id?' sel':''}${it.file_path?'':' nofile'}" data-doc="${it.id}" tabindex="0" title="${esc(it.title||"")}">
+    <div class="pcard-cover">${cover}${it.read_at?'':'<span class="pcard-new"></span>'}${flag}</div>
+    <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar (não é apagado após 3 dias)'}" aria-label="Salvar">${STAR}</button>
+    <div class="pcard-title">${esc(it.title||"Documento")}</div>
+    <div class="pcard-meta">${hm}${mb?" · "+mb:""}</div>
+  </article>`;
+}
+const docsWithFile=()=>N.items.filter(x=>x.kind==="doc"&&x.file_path);
+function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
+  document.querySelectorAll(`#newsList [data-doc="${it.id}"],#newsList .nitem[data-id="${it.id}"]`).forEach(el=>{el.classList.remove("unread");const d=el.querySelector(".pcard-new");if(d)d.remove();});
+  patchItem(it.id,{read:true},()=>{it.read_at=null;});}
+// Leitor lateral: o PDF abre à direita (viewer nativo do navegador num iframe) e a lista continua à vista.
+// Em tela estreita (<1000px) não há espaço p/ dividir: abre em nova aba.
+function openDoc(id){
+  const it=N.items.find(x=>x.id===id);if(!it)return;
+  if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>20*1048576?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
+  markRead(it);
+  if(window.innerWidth<1000){window.open("/api/news-file/"+id,"_blank","noopener");return;}
+  N.read=id;drawReader();
+  document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));
+  const card=document.querySelector(`#newsList [data-doc="${id}"]`);if(card){card.classList.add("sel");card.scrollIntoView({block:"nearest",behavior:"smooth"});}
+}
+function closeDoc(){N.read=null;drawReader();document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));}
+function stepDoc(dir){const L=docsWithFile(),i=L.findIndex(x=>x.id===N.read),n=L[i+dir];if(i>=0&&n)openDoc(n.id);}
+function drawReader(){
+  const box=$("newsReader"),wrap=$("newsWrap"),it=N.read!=null&&N.items.find(x=>x.id===N.read);
+  wrap.classList.toggle("reading",!!it);
+  if(!it){N.read=null;box.hidden=true;box.innerHTML="";return;}
+  const L=docsWithFile(),i=L.findIndex(x=>x.id===it.id);
+  const bar=box.querySelector(".nrd-bar"),frame=box.querySelector("iframe");
+  const barHtml=`<button class="nrd-btn" data-nrd="prev" title="Anterior (←)" ${i<=0?"disabled":""}>←</button>
+    <button class="nrd-btn" data-nrd="next" title="Próximo (→)" ${i>=L.length-1?"disabled":""}>→</button>
+    <span class="nrd-pos">${i+1}/${L.length}</span>
+    <div class="nrd-title" title="${esc(it.title||"")}">${esc(it.title||"Documento")}</div>
+    <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar (não é apagado após 3 dias)'}" aria-label="Salvar">${STAR}</button>
+    <a class="nrd-btn" href="/api/news-file/${it.id}" target="_blank" rel="noopener" title="Abrir em nova aba">↗</a>
+    <button class="nrd-btn" data-nrd="close" title="Fechar (Esc)">✕</button>`;
+  const src=`/api/news-file/${it.id}#view=FitH`;
+  if(bar&&frame){bar.innerHTML=barHtml;
+    // só troca o iframe se mudou o documento (estrela não recarrega o PDF); iframe NOVO em vez de mudar o src,
+    // p/ cada PDF aberto não virar uma entrada no histórico do navegador (o "voltar" sairia andando pelos PDFs)
+    if(frame.dataset.id!=it.id){const nf=document.createElement("iframe");nf.className="nrd-frame";nf.dataset.id=it.id;nf.title="Leitor de PDF";nf.src=src;frame.replaceWith(nf);}}
+  else box.innerHTML=`<div class="nrd-bar">${barHtml}</div><iframe class="nrd-frame" data-id="${it.id}" src="${src}" title="Leitor de PDF"></iframe>`;
+  box.hidden=false;
+}
 function dayLabel(d){
   const today=new Date(),y=new Date();y.setDate(y.getDate()-1);
   const same=(a,b)=>a.toDateString()===b.toDateString();
@@ -108,6 +192,7 @@ function dayLabel(d){
 }
 function draw(){
   const box=$("newsList");if(!box)return;
+  const grid=N.filter==="doc";$("newsWrap").classList.toggle("wide",grid);
   $("newsChips").innerHTML=FILTERS.map(([k,l])=>`<button class="chip${N.filter===k?' active':''}" data-nf="${k}">${l}</button>`).join("");
   if(N.loading&&!N.items.length){box.innerHTML='<div class="news-empty">Carregando…</div>';return;}
   if(N.error){box.innerHTML=`<div class="news-empty">${esc(N.error)}</div>`;return;}
@@ -119,15 +204,17 @@ function draw(){
   let html="",last="";
   for(const it of N.items){
     const d=new Date(it.published_at),k=d.toDateString();
-    if(k!==last){html+=`<div class="news-day">${dayLabel(d)}</div>`;last=k;}
-    html+=itemHtml(it,mine);
+    if(k!==last){html+=(grid&&last?"</div>":"")+`<div class="news-day">${dayLabel(d)}</div>`+(grid?'<div class="pgrid">':"");last=k;}
+    html+=grid?cardHtml(it):itemHtml(it,mine);
   }
+  if(grid)html+="</div>";
   if(N.more)html+=`<div class="news-more"><button class="btn" id="newsMoreBtn">${N.loading?"Carregando…":"Carregar mais antigas"}</button></div>`;
   box.innerHTML=html;
+  if(N.read!=null)drawReader();                          // mantém barra (estrela, posição) em dia; fecha se o doc saiu da lista
 }
 async function load(append){
   const seq=++N.seq;N.loading=true;N.error=null;if(!append){N.items=[];N.more=false;}draw();
-  const p=new URLSearchParams({limit:"50"});
+  const p=new URLSearchParams({limit:N.filter==="doc"?"100":"50"});   // grade de capas: página maior
   if(append&&N.items.length)p.set("before",N.items[N.items.length-1].published_at);
   if(N.q)p.set("q",N.q);
   if(N.filter==="unread")p.set("unread","1");
@@ -153,20 +240,31 @@ function wire(){
   const view=$("view-noticias");if(view.dataset.wired)return;view.dataset.wired="1";
   view.addEventListener("click",e=>{
     const chip=e.target.closest("[data-nf]");
-    if(chip){N.filter=chip.dataset.nf;try{localStorage.setItem("news.filter.v1",N.filter);}catch(_){}N.open.clear();load(false);return;}
+    if(chip){N.filter=chip.dataset.nf;N.read=null;drawReader();try{localStorage.setItem("news.filter.v1",N.filter);}catch(_){}N.open.clear();load(false);return;}
     if(e.target.closest("#newsMoreBtn")){load(true);return;}
     const star=e.target.closest("[data-star]");
     if(star){const it=N.items.find(x=>x.id==star.dataset.star);if(!it)return;const was=it.saved;it.saved=!was;draw();patchItem(it.id,{saved:it.saved},()=>{it.saved=was;});return;}
-    const fl=e.target.closest("[data-file]");            // abrir o PDF conta como leitura (o href segue normalmente)
-    if(fl){const it=N.items.find(x=>x.id==fl.dataset.file);if(it&&!it.read_at){it.read_at=new Date().toISOString();fl.closest(".nitem").classList.remove("unread");patchItem(it.id,{read:true},()=>{it.read_at=null;});}return;}
+    const nb=e.target.closest("[data-nrd]");
+    if(nb){const a=nb.dataset.nrd;if(a==="close")closeDoc();else stepDoc(a==="next"?1:-1);return;}
+    const fl=e.target.closest("[data-file]");            // documento numa lista (salvos): abre no leitor lateral
+    if(fl){e.preventDefault();openDoc(+fl.dataset.file);return;}
+    const card=e.target.closest("[data-doc]");
+    if(card){openDoc(+card.dataset.doc);return;}
     if(e.target.closest("a"))return;                      // links (ticker, fonte) seguem o href
     const head=e.target.closest(".nitem-head");
     if(head){const art=head.parentElement,id=+art.dataset.id,it=N.items.find(x=>x.id===id);if(!it)return;
-      if(it.kind==="doc")return;                          // documento não tem corpo p/ expandir: o link "Abrir" é a ação
+      if(it.kind==="doc"){openDoc(id);return;}            // documento não tem corpo p/ expandir: abre no leitor
       if(N.open.has(id)){N.open.delete(id);art.classList.remove("open");return;}
       N.open.add(id);art.classList.add("open");
       if(!it.read_at){it.read_at=new Date().toISOString();art.classList.remove("unread");patchItem(id,{read:true},()=>{it.read_at=null;});}
     }
+  });
+  // teclado: Esc fecha o leitor, ←/→ trocam de documento (fora de campos de texto), Enter abre o card focado
+  document.addEventListener("keydown",e=>{
+    if(view.hidden||/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||"")))return;
+    if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.doc){openDoc(+e.target.dataset.doc);return;}
+    if(N.read==null)return;
+    if(e.key==="Escape")closeDoc();else if(e.key==="ArrowRight")stepDoc(1);else if(e.key==="ArrowLeft")stepDoc(-1);
   });
   let t;$("newsSearch").addEventListener("input",e=>{clearTimeout(t);t=setTimeout(()=>{N.q=e.target.value.trim();N.open.clear();load(false);},350);});
 }

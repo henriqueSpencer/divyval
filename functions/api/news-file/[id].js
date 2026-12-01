@@ -6,10 +6,12 @@ import { storage, MAX_FILE } from "../../_lib/news.js";
 // `news-files`, objeto = id da notícia) e servido SÓ por aqui, atrás da auth do app.
 //   PUT /api/news-file/{id}  — corpo = bytes do arquivo (coletor). Idempotente (sobrescreve).
 //   GET /api/news-file/{id}  — abre o arquivo no navegador (inline).
+//   …?thumb=1 (PUT/GET)      — capa: JPEG da 1ª página, gerado no Mac pelo coletor (objeto thumb/{id}).
+const MAX_THUMB = 1024 * 1024;
 async function item(env, raw) {
   const id = parseInt(raw, 10);
   if (!(id > 0)) return null;
-  const rows = await sel(env, `news_item?select=id,kind,title,file_path,file_type&id=eq.${id}`);
+  const rows = await sel(env, `news_item?select=id,kind,title,file_path,file_type,thumb_path&id=eq.${id}`);
   return rows[0] || null;
 }
 
@@ -17,6 +19,15 @@ export async function onRequestPut(context) {
   const { env, request, params } = context;
   const it = await item(env, params.id);
   if (!it || it.kind !== "doc") return json({ error: "documento não encontrado" }, 404);
+  if (new URL(request.url).searchParams.get("thumb") === "1") {
+    const img = await request.arrayBuffer();
+    if (!img.byteLength || img.byteLength > MAX_THUMB) return json({ error: "capa vazia ou grande demais" }, 400);
+    const tp = `thumb/${it.id}`;
+    const tr = await storage(env, tp, { method: "POST", headers: { "content-type": "image/jpeg", "x-upsert": "true" }, body: img });
+    if (!tr.ok) return json({ error: `storage ${tr.status}: ${await tr.text()}` }, 502);
+    await patch(env, "news_item", `id=eq.${it.id}`, { thumb_path: tp });
+    return json({ ok: true, size: img.byteLength });
+  }
   if (+request.headers.get("content-length") > MAX_FILE) return json({ error: "arquivo acima do limite" }, 413);
   const buf = await request.arrayBuffer();
   if (!buf.byteLength) return json({ error: "corpo vazio" }, 400);
@@ -30,8 +41,13 @@ export async function onRequestPut(context) {
 }
 
 export async function onRequestGet(context) {
-  const { env, params } = context;
+  const { env, params, request } = context;
   const it = await item(env, params.id);
+  if (new URL(request.url).searchParams.get("thumb") === "1") {
+    const t = it && it.thumb_path ? await storage(env, it.thumb_path) : null;
+    if (!t || !t.ok) return new Response("Capa não disponível", { status: 404 });
+    return new Response(t.body, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" } });
+  }
   if (!it || !it.file_path) return new Response("Arquivo não disponível", { status: 404 });
   const r = await storage(env, it.file_path);
   if (!r.ok) return new Response("Arquivo não disponível", { status: 404 });

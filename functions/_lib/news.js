@@ -39,11 +39,11 @@ export function storage(env, path, init = {}) {
 
 export async function purgeOld(env) {
   const f = `published_at=lt.${encodeURIComponent(cutoffIso())}&saved=is.false`;
-  const old = await sel(env, `news_item?select=file_path&file_path=not.is.null&${f}`);
+  const old = await sel(env, `news_item?select=file_path,thumb_path&or=(file_path.not.is.null,thumb_path.not.is.null)&${f}`);
   if (old.length) {
     const r = await storage(env, "", {
       method: "DELETE", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prefixes: old.map((o) => o.file_path) }),
+      body: JSON.stringify({ prefixes: old.flatMap((o) => [o.file_path, o.thumb_path]).filter(Boolean) }),
     });
     if (!r.ok) throw new Error(`storage delete: ${r.status} ${await r.text()}`);   // não apaga a linha sem apagar o arquivo
   }
