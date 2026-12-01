@@ -109,10 +109,11 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   `purgeOld()` apaga o que passou do prazo — linha **e** arquivo. **Exceção: o que tem estrela (`saved`)
   fica**, com o arquivo. Não há cron: se o coletor parar, o feed não esvazia sozinho.
 - **PDFs/documentos:** vão para o **Supabase Storage**, bucket **privado `news-files`** (objeto = id da
-  notícia, limite 25 MB), servidos só por `GET /api/news-file/{id}` (atrás da auth do app). A ingestão
+  notícia, limite **40 MB** — subiu de 20 a pedido do usuário, p/ entrarem os jornais do dia; `PUT` devolve
+  **507** se passar do orçamento `STORAGE_BUDGET` = 850 MB, e o coletor envia do menor p/ o maior), servidos só por `GET /api/news-file/{id}` (atrás da auth do app). A ingestão
   devolve `need_file` (documentos sem arquivo) e o coletor envia cada um em `PUT /api/news-file/{id}`,
-  até `max_file_mb` (config, padrão 20 — cobre ~93% dos arquivos; os maiores ficam só com o nome).
-  Medido: ~280 MB para 3 dias (free tier = 1 GB). R2 seria a alternativa, mas não está habilitado na
+  até `max_file_mb` (config, padrão 40; os maiores ficam só com capa e nome).
+  Medido: ~390 MB para 3 dias com o teto em 40 MB (free tier = 1 GB). R2 seria a alternativa, mas não está habilitado na
   conta (exige cartão). O nome original do arquivo vem de `ZWAMEDIAITEM.ZAUTHORNAME`; o arquivo, de
   `…/Message/` + `ZMEDIALOCALPATH`.
 - **UI dos PDFs (pedido do usuário, que usa monitor ultrawide):** o filtro "PDFs" é uma **grade de capas**

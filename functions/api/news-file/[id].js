@@ -1,6 +1,6 @@
 import { json } from "../../_lib/http.js";
 import { sel, patch } from "../../_lib/db.js";
-import { storage, MAX_FILE } from "../../_lib/news.js";
+import { storage, MAX_FILE, STORAGE_BUDGET } from "../../_lib/news.js";
 
 // Arquivo (PDF etc.) de uma notícia do tipo documento — guardado no Supabase Storage (bucket privado
 // `news-files`, objeto = id da notícia) e servido SÓ por aqui, atrás da auth do app.
@@ -32,6 +32,9 @@ export async function onRequestPut(context) {
   const buf = await request.arrayBuffer();
   if (!buf.byteLength) return json({ error: "corpo vazio" }, 400);
   if (buf.byteLength > MAX_FILE) return json({ error: "arquivo acima do limite" }, 413);
+  const used = (await sel(env, `news_item?select=file_size&file_path=not.is.null&id=neq.${it.id}`))
+    .reduce((a, r) => a + (+r.file_size || 0), 0);
+  if (used + buf.byteLength > STORAGE_BUDGET) return json({ error: "orçamento de armazenamento esgotado", used }, 507);
   const type = (request.headers.get("content-type") || "application/octet-stream").split(";")[0].trim();
   const path = String(it.id);
   const r = await storage(env, path, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: buf });

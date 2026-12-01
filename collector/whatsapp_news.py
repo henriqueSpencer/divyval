@@ -14,7 +14,8 @@ Uso:
   python3 collector/whatsapp_news.py                      # envia os últimos 3 dias
 
 O servidor só guarda os últimos 3 dias (o que passar disso é ignorado/apagado, salvo o que foi
-marcado com estrela). PDFs e outros documentos do grupo são enviados junto, até max_file_mb cada.
+marcado com estrela). PDFs e outros documentos do grupo são enviados junto, até max_file_mb cada
+(padrão 40); o servidor recusa o que estouraria o orçamento do storage (850 MB do 1 GB gratuito).
 
 Config em collector/config.local.json (fora do git) — veja config.example.json.
 O esquema do banco não é documentado pelo WhatsApp: se uma atualização do app renomear colunas,
@@ -29,6 +30,7 @@ import sqlite3
 import subprocess
 import tempfile
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -149,10 +151,15 @@ def post(cfg, items):
 def upload_files(cfg, items, need):
     """Envia os documentos que o servidor disse não ter ainda (need_file), até max_file_mb cada."""
     by_ext = {it["ext_id"]: it for it in items}
-    limit = float(cfg.get("max_file_mb", 20)) * 1024 * 1024
-    ok = big = missing = failed = 0
+    limit = float(cfg.get("max_file_mb", 40)) * 1024 * 1024
+    ok = big = missing = failed = full = 0
+    # do menor p/ o maior: se o orçamento do servidor acabar, ficam de fora os mais pesados
+    need = sorted(need, key=lambda n: (by_ext.get(n["ext_id"]) or {}).get("file_size") or 0)
     for n in need:
         it = by_ext.get(n["ext_id"])
+        if full:                             # servidor já avisou que o espaço acabou: não adianta insistir
+            full += 1
+            continue
         if not it or not it.get("_path"):
             missing += 1
             continue
@@ -167,10 +174,17 @@ def upload_files(cfg, items, need):
         try:
             call(cfg, "PUT", f"/api/news-file/{n['id']}", f.read_bytes(), ctype, timeout=300)
             ok += 1
+        except urllib.error.HTTPError as e:
+            if e.code == 507:                # orçamento de armazenamento do servidor esgotado
+                full += 1
+            else:
+                failed += 1
+                print(f"  falhou o envio de {it['title'][:60]}: {e}")
         except Exception as e:               # um arquivo com problema não derruba os outros; a próxima execução tenta de novo
             failed += 1
             print(f"  falhou o envio de {it['title'][:60]}: {e}")
-    print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 20)} MB · {missing} sem arquivo local · {failed} com erro")
+    print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 40)} MB · {missing} sem arquivo local · {failed} com erro"
+          + (f" · {full} sem espaço no servidor" if full else ""))
 
 
 def make_thumb(pdf, tmp):

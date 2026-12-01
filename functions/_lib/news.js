@@ -25,7 +25,11 @@ export function extractTickers(text, valid) {
 // ingestão (sem cron): se o coletor parar, o feed não esvazia sozinho.
 export const KEEP_DAYS = 3;
 export const BUCKET = "news-files";
-export const MAX_FILE = 25 * 1024 * 1024;          // teto do servidor por arquivo (o bucket tem o mesmo limite)
+export const MAX_FILE = 40 * 1024 * 1024;          // teto do servidor por arquivo (o bucket tem o mesmo limite)
+// Orçamento do bucket: o free tier do Supabase dá 1 GB. Com o teto em 40 MB (entram os jornais do dia) um
+// dia pesado pode passar disso, então o PUT recusa (507) o que estouraria o orçamento — o item fica só
+// com a capa, como os "grandes demais". O coletor envia do menor p/ o maior, p/ caber o máximo de arquivos.
+export const STORAGE_BUDGET = 850 * 1024 * 1024;
 export const cutoffIso = () => new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
 
 // Supabase Storage (bucket privado) — só a Function fala com ele, com a service key.

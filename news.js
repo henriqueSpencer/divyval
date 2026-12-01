@@ -119,7 +119,7 @@ function itemHtml(it,mine){
   const isDoc=it.kind==="doc",mb=it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
   // documento: com arquivo no storage vira link direto (abre o PDF em nova aba); sem arquivo, diz por quê
   const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir PDF${mb?" · "+mb:""}</a>`
-    :`<span class="nkind" title="Arquivos acima do limite do coletor (max_file_mb) ou ainda não baixados pelo WhatsApp Desktop não são guardados">${it.file_size>20*1048576?"grande demais ("+mb+") — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
+    :`<span class="nkind" title="Arquivos acima do limite do coletor (max_file_mb) ou ainda não baixados pelo WhatsApp Desktop não são guardados">${it.file_size>BIG?"grande demais ("+mb+") — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
   const body=isDoc?"":(onlyLink?"":fmtBody(it.body||""))+src;
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
     <div class="nitem-head">
@@ -132,13 +132,14 @@ function itemHtml(it,mine){
     <div class="nitem-body">${body}</div>
   </article>`;
 }
+const BIG=40*1048576;   // = MAX_FILE do servidor: acima disso o arquivo não é guardado (só a capa)
 const mbOf=it=>it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
 // Card da grade de PDFs: a capa é a 1ª página (JPEG gerado pelo coletor). Sem arquivo no storage
 // (acima do limite do coletor) a capa fica esmaecida com o motivo.
 function cardHtml(it){
   const hm=new Date(it.published_at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),mb=mbOf(it);
   const cover=it.thumb_path?`<img loading="lazy" decoding="async" src="/api/news-file/${it.id}?thumb=1" alt="">`:`<span class="pcard-ph">PDF</span>`;
-  const flag=it.file_path?"":`<span class="pcard-flag">${it.file_size>20*1048576?"grande demais — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
+  const flag=it.file_path?"":`<span class="pcard-flag">${it.file_size>BIG?"grande demais — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
   return `<article class="pcard${it.read_at?'':' unread'}${N.read===it.id?' sel':''}${it.file_path?'':' nofile'}" data-doc="${it.id}" tabindex="0" title="${esc(it.title||"")}">
     <div class="pcard-cover">${cover}${it.read_at?'':'<span class="pcard-new"></span>'}${flag}</div>
     <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar (não é apagado após 3 dias)'}" aria-label="Salvar">${STAR}</button>
@@ -154,7 +155,7 @@ function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
 // Em tela estreita (<1000px) não há espaço p/ dividir: abre em nova aba.
 function openDoc(id){
   const it=N.items.find(x=>x.id===id);if(!it)return;
-  if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>20*1048576?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
+  if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>BIG?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
   markRead(it);
   if(window.innerWidth<1000){window.open("/api/news-file/"+id,"_blank","noopener");return;}
   N.read=id;drawReader();
