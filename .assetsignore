@@ -8,3 +8,4 @@ keepalive/
 *.py
 *.db
 *.bak
+collector/

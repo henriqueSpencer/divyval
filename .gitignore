@@ -12,3 +12,6 @@ backend/divyval.db.bak
 __pycache__/
 *.pyc
 .DS_Store
+
+# === Coletor de notícias: config local (JID do grupo, senha do app) ===
+collector/config.local.json

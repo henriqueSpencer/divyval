@@ -87,6 +87,32 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   (vira rascunho; chaves ausentes voltam ao padrão). **Sem margem-input nem preço-teto** em FII
   (removidos junto com o das ações); `msafe` segue como leitura calculada.
 
+## Notícias (aba `#/noticias`, branch `noticias`, dez/2026 — NÃO está em prod)
+Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos citados com carteira/monitoradas.
+- **Fonte atual: grupo de WhatsApp, lido do banco LOCAL do WhatsApp Desktop** (macOS,
+  `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite`, aberto `mode=ro`).
+  Nada se conecta ao WhatsApp (zero risco de ban) — escolha do usuário em vez de Baileys/Evolution API.
+  Coletor: **`collector/whatsapp_news.py`** (stdlib; `--list-groups`, `--dry-run`, `--days N`); config em
+  `collector/config.local.json` (**gitignored** — JID do grupo, URL do app, senha; modelo em
+  `config.example.json`). Só funciona com o Mac ligado e o WhatsApp Desktop sincronizado; o esquema do banco
+  não é documentado (tabelas `ZWAMESSAGE`/`ZWACHATSESSION`/`ZWAMEDIAITEM`, `ZMESSAGETYPE` 0 texto · 1 imagem
+  [legenda em `ZWAMEDIAITEM.ZTITLE`] · 7 link · 8 documento; data = segundos desde 2001).
+  `collector/` está no `.assetsignore` **e** no `BLOCKED` do middleware.
+- **Ingestão:** `POST /api/news-ingest` `{items:[{source, ext_id, kind, published_at, title, body, url}]}`
+  (≤500) → upsert em **`news_item`** por `(source, ext_id)` (idempotente; **não** toca `read_at`/`saved`).
+  O coletor reenvia a janela dos últimos N dias a cada execução — sem arquivo de estado. Qualquer fonte
+  futura (newsletter por e-mail, RSS) entra pela mesma porta, mudando só o `source`.
+- **Tickers:** extraídos na ingestão (`_lib/news.js`) por regex e **validados contra o universo**
+  (`stocks` + `FII_UNIVERSE`). Só pega ticker explícito (PETR4); menção só por nome ("Suzano") ainda não.
+- **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
+  `kind=doc`; PDFs ficam fora do feed padrão — só o nome do arquivo é ingerido, sem o arquivo),
+  `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,
+  **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
+- **Volume:** ~150 itens/dia (~10 MB/mês) → vai precisar de **retenção** (apagar não-salvas antigas)
+  antes de pesar nos 500 MB do free tier.
+- **Falta:** agendar o coletor (launchd) apontando p/ prod após o deploy; PDFs (storage); apelidos de
+  empresa p/ casar por nome; card de notícias no detalhe da ação; newsletter por e-mail.
+
 ## Arquitetura (Cloudflare Pages + Functions)
 ```
 ./                            ← raiz do repo = Pages "root directory"

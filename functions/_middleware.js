@@ -15,7 +15,7 @@ const PUBLIC = new Set(["/login", "/login.html", "/api/login", "/favicon.svg", "
 // backend legado acabavam acessíveis por URL — escalação de senha-do-app → banco inteiro.
 // Verificado em out/2026: GET /.dev.vars devolvia o arquivo real. Bloqueado aqui (defesa de
 // profundidade, independente do que o upload do Pages decida incluir).
-const BLOCKED = [/^\/\.[^/]/, /^\/wrangler\.toml$/i, /^\/(backend|keepalive|cvm_base)\//i,
+const BLOCKED = [/^\/\.[^/]/, /^\/wrangler\.toml$/i, /^\/(backend|keepalive|cvm_base|collector)\//i,
                  /\.(py|toml|db|bak|sql|env|dev\.vars|log|lock)$/i, /^\/package(-lock)?\.json$/i];
 const isBlocked = (p) => BLOCKED.some((re) => re.test(p));
 

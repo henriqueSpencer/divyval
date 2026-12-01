@@ -767,6 +767,7 @@ button{font-family:inherit;}
       <a href="#/monitoradas" data-route="monitoradas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6.5 7 .8-5 4.9 1.3 7-6.3-3.4L5.7 21l1.3-7-5-4.9 7-.8z"/></svg>Monitoradas</a>
       <a href="#/carteira" data-route="carteira"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/></svg>Carteira</a>
       <a href="#/screener" data-route="screener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1.2"/><circle cx="3.5" cy="12" r="1.2"/><circle cx="3.5" cy="18" r="1.2"/></svg>Screener</a>
+      <a href="#/noticias" data-route="noticias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v10a2 2 0 0 1-2 2"/><line x1="7.5" y1="9" x2="13.5" y2="9"/><line x1="7.5" y1="13" x2="13.5" y2="13"/><line x1="7.5" y1="17" x2="11" y2="17"/></svg>Notícias</a>
       <a href="#/config" data-route="config"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H2a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 3.6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H8a1.65 1.65 0 0 0 1-1.51V2a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V8a1.65 1.65 0 0 0 1.51 1H22a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Config</a>
     </nav>
     <div class="side-foot">
@@ -829,6 +830,18 @@ button{font-family:inherit;}
         <button class="btn btn-primary" id="cartAddBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Adicionar posição</button>
       </div>
       <div id="cartBody"></div>
+    </section>
+
+    <!-- NOTÍCIAS (código em news.js, carregado sob demanda) -->
+    <section class="view" id="view-noticias" hidden>
+      <div class="news-wrap">
+        <div class="page-head"><div>
+          <h1>Notícias</h1>
+          <p>O que chegou nas suas fontes, em formato de leitura — com os ativos citados cruzados com a sua carteira e monitoradas.</p>
+        </div></div>
+        <div class="news-tools"><span id="newsChips" style="display:contents"></span><input class="news-search" id="newsSearch" type="search" placeholder="Buscar no título ou no texto…" autocomplete="off"></div>
+        <div id="newsList"></div>
+      </div>
     </section>
 
     <!-- FIIs: screener / monitoradas -->
@@ -2837,7 +2850,14 @@ async function loadPortfolio(){
 }
 
 /* ===== ROTEADOR ===== */
-function show(v){["screener","carteira","detail","modelo","config","fiis","fii-detail","fii-carteira"].forEach(n=>$("view-"+n).hidden=n!==v);}
+function show(v){["screener","carteira","detail","modelo","config","fiis","fii-detail","fii-carteira","noticias"].forEach(n=>$("view-"+n).hidden=n!==v);}
+// Notícias: view própria; o código (news.js) só é baixado na 1ª visita.
+function openNews(){setActiveNav("noticias");show("noticias");closePop();
+  if(window.renderNews)return window.renderNews();
+  if(window.__newsLoading)return;window.__newsLoading=1;
+  const s=document.createElement("script");s.src="news.js";s.onload=()=>window.renderNews();
+  s.onerror=()=>{window.__newsLoading=0;$("newsList").innerHTML='<div class="empty">Não consegui carregar as notícias.</div>';};
+  document.head.appendChild(s);}
 /* "4,5" ou "4.5" → 4.5 (o usuário digita com vírgula) */
 const numv=(el,d=0)=>{const n=parseFloat(String(el.value).replace(",","."));return isFinite(n)?n:d;};
 /* Fisher composto: nominal = (1+IPCA)(1+real)(1+prêmio) − 1 */
@@ -2965,6 +2985,7 @@ function router(){
     else if((parts[0]==="screener"||parts[0]==="monitoradas")&&parts[1]==="fiis"){
       fiiScope=parts[0]==="monitoradas"?"monitoradas":"all";setActiveNav(fiiScope==="monitoradas"?"monitoradas":"screener");show("fiis");renderFiiView();closePop();}
     else if(parts[0]==="carteira"){setActiveNav("carteira");show("carteira");$("cartAssetToggle").innerHTML=assetToggleHtml("carteira","acoes");renderCarteira();closePop();}
+    else if(parts[0]==="noticias"){openNews();}
     else if(parts[0]==="config"){setActiveNav("config");show("config");renderConfig();closePop();}
     else{scope=parts[0]==="monitoradas"?"monitoradas":"all";setActiveNav(scope==="monitoradas"?"monitoradas":"screener");show("screener");
       $("scrAssetToggle").innerHTML=assetToggleHtml(scope==="monitoradas"?"monitoradas":"screener","acoes");
