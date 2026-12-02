@@ -373,16 +373,28 @@ async function load(append,keep){
 // ao abrir só acontece onde o agente já respondeu uma vez (flag local) — assim o celular nunca vê o
 // pedido de permissão de "rede local" do navegador sem ter clicado em Atualizar.
 const AGENT="http://127.0.0.1:8791",AGENT_FLAG="news.agent.v1";
-async function agentCall(path,method){
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
+async function agentCall(path,method,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||5000);
   try{const r=await fetch(AGENT+path,{method,signal:c.signal,cache:"no-store"});if(!r.ok)throw new Error("agent "+r.status);return await r.json();}
   finally{clearTimeout(t);}
 }
+// Permissão de "acesso à rede local" do Chrome (≥138; obrigatória p/ um site https falar com 127.0.0.1).
+// Enquanto está em "prompt" o fetch fica PENDURADO esperando o usuário responder ao balão do navegador — com
+// o limite normal de 5 s a página desistia antes de ele conseguir clicar (era o "Atualizar não funciona").
+// Devolve "granted" | "prompt" | "denied" | null (navegador sem essa permissão: Safari, Firefox, Chrome antigo).
+async function lnaState(){try{return (await navigator.permissions.query({name:"local-network-access"})).state;}catch(e){return null;}}
+const LNA_HELP="clique no ícone à esquerda do endereço do site → Configurações do site → Acesso à rede local → Permitir, e recarregue a página";
 const hhmm=iso=>new Date(iso).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 async function refreshNews(manual){
-  if(N.syncing)return;N.syncing=true;N.sync="Buscando no WhatsApp deste Mac…";draw();
+  if(N.syncing)return;
+  const perm=await lnaState();
+  if(perm==="denied"){if(manual){N.sync="O navegador está bloqueando o acesso ao coletor deste Mac. Para liberar: "+LNA_HELP+".";draw();}return;}
+  if(perm==="prompt"&&!manual)return;                    // o pedido de permissão só aparece quando o usuário clica
+  N.syncing=true;
+  N.sync=perm==="prompt"?"O navegador vai pedir permissão para acessar a rede local — clique em Permitir (é o coletor de notícias deste Mac).":"Buscando no WhatsApp deste Mac…";draw();
   try{
-    let s=await agentCall("/refresh","POST"),early=false;
+    let s=await agentCall("/refresh","POST",perm==="prompt"?120000:5000),early=false;   // 2 min p/ responder ao balão
+    if(perm==="prompt"){N.sync="Buscando no WhatsApp deste Mac…";draw();}
     try{localStorage.setItem(AGENT_FLAG,"1");}catch(_){}
     const until=Date.now()+10*60*1000;
     while(s.running&&Date.now()<until){
@@ -392,7 +404,15 @@ async function refreshNews(manual){
     N.sync=s.running?"Ainda enviando PDFs em segundo plano…":s.last?(s.last.ok?"Atualizado às "+hhmm(s.last.at):"A coleta falhou — veja o log do agente no Mac"):"";
     N.syncing=false;load(false,true);
   }catch(e){
-    N.syncing=false;N.sync=manual?"Coletor deste Mac não respondeu — mostrando o que já foi coletado":"";draw();
+    N.syncing=false;
+    if(manual){
+      const now=await lnaState(),https=location.protocol==="https:";
+      N.sync=now==="denied"?"O acesso à rede local foi negado. Para liberar: "+LNA_HELP+"."
+        :now==="prompt"?"A permissão de rede local não foi respondida — clique em Atualizar de novo e escolha Permitir."
+        :now===null&&https?"Este navegador não deixa o site falar com o coletor deste Mac (funciona no Chrome). Mostrando o que já foi coletado; a coleta automática de hora em hora continua valendo."
+        :"Coletor deste Mac não respondeu (o agente está rodando?) — mostrando o que já foi coletado";
+    }else N.sync="";
+    draw();
   }
 }
 async function patchItem(id,body,undo){

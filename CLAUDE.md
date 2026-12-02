@@ -174,11 +174,11 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
 - **Atualização = agente local + botão (pedido do usuário, em vez de só cron):** **`collector/agent.py`**
   fica parado em **`127.0.0.1:8791`** e roda a coleta quando a página pede (botão "↻ Atualizar" e ao abrir
-  a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`), **quando chega mensagem
-  nova no grupo** (a cada `watch_sec` = 60 s compara `group_signature()` — id/data da última mensagem + mídias
-  já baixadas entre as 300 últimas, ~0,1 s, só banco local — com a da última coleta; sem janela de tempo, que
-  deslizaria e dispararia coleta à toa) **ou**, como rede de segurança, a cada `interval_min` (60). Antes
-  (só de hora em hora) o usuário via PDFs recentes faltando. Instalação como serviço: **`collector/install.sh`**
+  a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`) **ou** a cada
+  `interval_min` (60) p/ o celular não ficar defasado. **O usuário NÃO quer coleta automática mais frequente
+  que de hora em hora** (medo de pesar no Mac) — o caminho p/ ver algo recente é o botão. Existe um modo
+  opcional **desligado por padrão** (`watch_sec` > 0: confere `group_signature()` no banco local e coleta
+  quando chega mensagem); foi ligado por engano em 02/dez/2026 e ele pediu p/ tirar — não religar sem pedir. Instalação como serviço: **`collector/install.sh`**
   (LaunchAgent `dev.divyval.news-agent`, log em `~/Library/Logs/divyval-news-agent.log`; `uninstall`
   remove). No celular
   não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já
@@ -196,8 +196,15 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   - *Coletor:* `local_file()` garante que o caminho vindo do banco fica dentro da pasta de mídia do
     WhatsApp (sem isso um caminho `../` subiria um arquivo qualquer do disco).
   - `href` de fonte só `http(s)`.
-- **Não testado ainda:** layout e arrastar por toque no celular; botão Atualizar a partir do site publicado
-  (o Chrome pode pedir permissão de "rede local"; o Safari pode bloquear http://127.0.0.1 a partir de https).
+- **Botão Atualizar no site publicado × permissão do Chrome (bug de 02/dez/2026):** de `https://` para
+  `http://127.0.0.1` o Chrome (≥138; visto no 158) exige a permissão **"acesso à rede local"**; enquanto o
+  estado é `prompt` o `fetch` fica pendurado esperando o usuário responder ao balão, e o limite de 5 s fazia a
+  página desistir antes ("Atualizar não funciona"). Agora `refreshNews` consulta
+  `navigator.permissions.query({name:"local-network-access"})` (`lnaState`): em `prompt` espera até 2 min e
+  avisa p/ clicar em Permitir; em `denied` explica como liberar; navegador sem essa permissão (Safari/Firefox)
+  em https recebe a mensagem de que só funciona no Chrome. A tentativa automática ao abrir não dispara o
+  balão (só o clique). De `localhost` nada disso aparece — por isso o teste local não pegou.
+- **Não testado ainda:** layout e arrastar por toque no celular.
 - **Falta / ideias do usuário:** resumo diário por IA do que importa (carteira/monitoradas primeiro — precisa
   de chave de API como secret; falta definir o formato) e transcrição dos áudios; **casar notícia por nome de
   empresa** (lista de apelidos — os nomes de `stocks` são razões sociais da CVM), sem isso os filtros

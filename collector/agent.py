@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Agente local do coletor de notícias — fica parado no Mac e roda a coleta quando:
   · a página do DIVYVAL pede (botão "Atualizar" / ao abrir a aba Notícias), ou
-  · chegou mensagem nova no grupo (confere o banco local a cada `watch_sec`, padrão 60 s), ou
-  · passou `interval_min` (padrão 60) desde a última coleta (rede de segurança).
+  · passou `interval_min` (padrão 60) desde a última coleta (para o celular não ficar defasado).
+Por decisão do usuário NÃO há coleta automática mais frequente que isso (ele não quer nada pesando no Mac).
+Existe um modo opcional, DESLIGADO por padrão: `watch_sec` > 0 no config faz o agente conferir o banco local
+nesse intervalo e coletar quando chega mensagem nova.
 
 Superfície de ataque — é um servidor HTTP na máquina do usuário, então é mínimo de propósito:
   · escuta SÓ em 127.0.0.1 (nunca na rede);
@@ -34,7 +36,8 @@ cfg = wn.load_config()
 PORT = int(cfg.get("agent_port", 8791))
 ORIGINS = set(cfg.get("allowed_origins", DEFAULT_ORIGINS))
 INTERVAL = max(5, float(cfg.get("interval_min", 60))) * 60
-WATCH = max(20, float(cfg.get("watch_sec", 60)))       # de quanto em quanto tempo olha se chegou algo
+WATCH = float(cfg.get("watch_sec", 0))                 # 0 = desligado (padrão): só botão e coleta de hora em hora
+WATCH = max(20, WATCH) if WATCH > 0 else 0
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 lock = threading.Lock()
@@ -138,21 +141,21 @@ def scheduler():
     acordar do repouso, o atraso conta."""
     while True:
         due = time.time() - state["started"] >= INTERVAL
-        if not due and not state["running"]:
+        if WATCH and not due and not state["running"]:
             try:
                 due = wn.group_signature(cfg) != state["sig"]
             except BaseException:         # banco indisponível agora: a coleta periódica cobre
                 pass
         if due:
             trigger()
-        time.sleep(WATCH)
+        time.sleep(WATCH or 60)
 
 
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)     # loopback apenas
     threading.Thread(target=scheduler, daemon=True).start()
     print(f"agente de notícias em http://127.0.0.1:{PORT} · origens: {sorted(ORIGINS)} · "
-          f"olha o grupo a cada {WATCH:g} s · coleta de segurança a cada {INTERVAL / 60:g} min")
+          f"coleta a cada {INTERVAL / 60:g} min" + (f" · olha o grupo a cada {WATCH:g} s" if WATCH else ""))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
