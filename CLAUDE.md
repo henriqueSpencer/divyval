@@ -224,7 +224,7 @@ usuário edita** (`modelo`, classificação, `tags`) porque nada é re-semeado e
   — degradação graciosa, não quebra a página.
 
 ## Deploy
-No ar em **https://divyval.pages.dev** (Cloudflare Pages, free, **~zero cold start**; senha `divyval2026`).
+No ar em **https://divyval.pages.dev** (Cloudflare Pages, free, **~zero cold start**; a senha é o secret `APP_PASSWORD` — **nunca escrever a senha neste arquivo: o repo é público**).
 Projeto `divyval`, account `b7345f757a0fc365da5dcdea7a033db5` (`wrangler` já logado como
 `henriquespencer11@gmail.com`). Deploy é **manual, direct-upload** (NÃO tem git-integration ainda →
 push no GitHub **não** redeploya sozinho):
