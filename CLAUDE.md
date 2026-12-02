@@ -91,9 +91,11 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
 > Deploy feito a partir de um **export limpo do git** (`git archive main | tar -x -C <pasta>` + `wrangler pages
 > deploy` nessa pasta), não do diretório de trabalho — assim nem arquivo local (config do coletor, `.dev.vars`)
 > nem alteração não commitada vai junto. Vale repetir esse jeito nos próximos deploys.
-> **Estado em 02/dez/2026:** coletor aponta p/ produção com a senha no Keychain e o agente está instalado
-> (`collector/install.sh`); na 1ª execução como serviço o macOS pede permissão p/ o Python acessar a pasta
-> Documentos e os dados do WhatsApp — sem o "Permitir" do usuário o agente fica parado sem logar nada.
+> **Estado em 02/dez/2026:** tudo em produção e no GitHub (`main` = `noticias`). O coletor aponta p/
+> produção com a senha no Keychain e o agente está instalado e rodando (`collector/install.sh`), coletando de
+> hora em hora. Na 1ª execução como serviço o macOS pede permissão p/ o Python acessar a pasta Documentos e
+> os dados do WhatsApp — sem o "Permitir" do usuário o agente fica "running" sem ouvir na porta e sem logar.
+> **Falta o usuário confirmar o botão Atualizar no Safari** (ver o item "Safari" abaixo).
 > **Regra do usuário: nada vai p/ produção sem antes estar no GitHub** (push e depois deploy), sempre
 > revisando o que sobe (o repo é público: nada de senha, JID/nome do grupo, chave ou dado pessoal).
 - **Fonte atual: grupo de WhatsApp, lido do banco LOCAL do WhatsApp Desktop** (macOS,
@@ -178,10 +180,10 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   `interval_min` (60) p/ o celular não ficar defasado. **O usuário NÃO quer coleta automática mais frequente
   que de hora em hora** (medo de pesar no Mac) — o caminho p/ ver algo recente é o botão. Existe um modo
   opcional **desligado por padrão** (`watch_sec` > 0: confere `group_signature()` no banco local e coleta
-  quando chega mensagem); foi ligado por engano em 02/dez/2026 e ele pediu p/ tirar — não religar sem pedir. Instalação como serviço: **`collector/install.sh`**
-  (LaunchAgent `dev.divyval.news-agent`, log em `~/Library/Logs/divyval-news-agent.log`; `uninstall`
-  remove). No celular
-  não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já
+  quando chega mensagem); foi ligado por engano em 02/dez/2026 e ele pediu p/ tirar — não religar sem pedir.
+  Instalação como serviço: **`collector/install.sh`** (LaunchAgent `dev.divyval.news-agent`, log em
+  `~/Library/Logs/divyval-news-agent.log`; `uninstall` remove; **rodar de novo após mexer no `agent.py`**).
+  No celular não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já
   respondeu (flag `news.agent.v1`), p/ o navegador do celular não pedir permissão de rede local à toa.
 - **Segurança (não afrouxar):**
   - *Agente:* só loopback; rotas sem entrada (corpo ignorado) e resposta só com números; `Origin` em
@@ -213,14 +215,19 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   pode abrir `/go` e provocar uma coleta — a mesma de sempre, sem dados, no máx. 1/min. Testado no Chrome
   forçando esse caminho (janela abriu, mandou 8 mensagens, fechou em 4,5 s); **falta o usuário confirmar no
   Safari de verdade**.
-- **Não testado ainda:** layout e arrastar por toque no celular.
+- **Como testar mexidas aqui:** `localhost` NÃO reproduz o que acontece no site publicado quando a página
+  fala com o agente (permissão do Chrome, conteúdo misto do Safari) — os dois bugs do Atualizar passaram no
+  teste local. Em produção, rotas autenticadas podem ser conferidas pelo próprio coletor (`call()` de
+  `whatsapp_news.py`, que usa a senha do Keychain). O usuário navega pelo **Safari**.
+- **Não testado ainda:** layout e arrastar por toque no celular; áudio/vídeo no Safari e no iPhone.
 - **Falta / ideias do usuário:** resumo diário por IA do que importa (carteira/monitoradas primeiro — precisa
   de chave de API como secret; falta definir o formato) e transcrição dos áudios; **casar notícia por nome de
   empresa** (lista de apelidos — os nomes de `stocks` são razões sociais da CVM), sem isso os filtros
   Carteira/Monitoradas pegam pouco; card "Notícias sobre X" no detalhe da ação/FII e selo no screener;
-  notícias de texto no painel lateral (como os PDFs); "marcar tudo como lido"; título melhor p/ boletins
-  cujo 1º parágrafo é um cabeçalho genérico ("Radar Market Live"); newsletter por e-mail (mesma porta de
-  ingestão, outro `source`).
+  contador de não lidas e "marcar tudo como lido"; "última coleta há X" sempre visível; separar por tipo
+  (macro, empresas, boletins recorrentes); tabela das mudanças de recomendação/preço-alvo das casas ao lado
+  do preço justo do app; título melhor p/ boletins cujo 1º parágrafo é um cabeçalho genérico ("Radar Market
+  Live"); busca sem diferenciar acento; newsletter por e-mail (mesma porta de ingestão, outro `source`).
 
 ## Arquitetura (Cloudflare Pages + Functions)
 ```
