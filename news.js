@@ -22,7 +22,7 @@ const CSS=`
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:18px 16px;margin-bottom:8px;}
 .pcard{position:relative;cursor:pointer;border-radius:12px;min-width:0;}
 .pcard-cover{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s;}
-.pcard-cover img{width:100%;height:100%;object-fit:cover;object-position:top;display:block;}
+.pcard-cover img{width:100%;height:100%;object-fit:contain;object-position:center top;display:block;}   /* contain: capa de slide (paisagem) aparece inteira, sem corte */
 .pcard:hover .pcard-cover{transform:translateY(-2px);box-shadow:var(--shadow-lg);}
 .pcard.sel .pcard-cover{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent);}
 .pcard:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
@@ -123,7 +123,7 @@ const plain=s=>String(s||"").replace(/https?:\/\/\S+/g,"").replace(/[*_~]/g,"").
 const STAR='<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l2.7 5.9 6.3.7-4.7 4.4 1.3 6.4L12 17.2 6.4 20.4l1.3-6.4L3 9.6l6.3-.7z" fill-opacity="var(--fo,0)"/></svg>';
 const KIND_LBL={link:"link",image:"imagem",doc:"PDF"};
 
-function itemHtml(it,mine,dupN){
+function itemHtml(it,mine,dupN,withDate){
   const d=new Date(it.published_at),hm=d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   const exc=plain(it.body).slice(0,260);
   const onlyLink=it.url&&!exc;                      // mensagem que é só o link: o corpo vira o botão da fonte
@@ -143,7 +143,7 @@ function itemHtml(it,mine,dupN){
   const ttl=it.title||exc.slice(0,110)||(it.kind==="image"?"Imagem sem legenda":"(sem título)");
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
     <div class="nitem-head">
-      <span class="nitem-time">${hm}</span>
+      <span class="nitem-time">${withDate?d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+"<br>":""}${hm}</span>
       <div><div class="nitem-title${it.title||exc?'':' mute'}">${esc(ttl)}</div>
         ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}${thumb}
         ${(tks||kind||file||dupN)?`<div class="nitem-meta">${dupN?`<button class="ndup-btn" data-dup="${esc(it.dup_group)}" title="A mesma notícia chegou mais de uma vez (reenvio ou fontes diferentes). Nada foi removido: clique para ver as outras versões.">${dupN+1} versões ${N.dupOpen.has(it.dup_group)?"▾":"▸"}</button>`:""}${tks}${isDoc?file:kind}</div>`:""}</div>
@@ -244,7 +244,7 @@ function draw(){
     if(grid){html+=cardHtml(it);continue;}
     html+=itemHtml(it,mine,g?g.length-1:0);
     if(g){shown.add(it.dup_group);
-      if(N.dupOpen.has(it.dup_group))html+=`<div class="ndups"><div class="ndups-lbl">Outras versões da mesma notícia</div>${g.filter(x=>x!==it).sort((a,b)=>a.published_at<b.published_at?1:-1).map(x=>itemHtml(x,mine,0)).join("")}</div>`;}
+      if(N.dupOpen.has(it.dup_group))html+=`<div class="ndups"><div class="ndups-lbl">Outras versões da mesma notícia</div>${g.filter(x=>x!==it).sort((a,b)=>a.published_at<b.published_at?1:-1).map(x=>itemHtml(x,mine,0,true)).join("")}</div>`;}
   }
   if(grid)html+="</div>";
   if(N.more)html+=`<div class="news-more"><button class="btn" id="newsMoreBtn">${N.loading?"Carregando…":"Carregar mais antigas"}</button></div>`;
