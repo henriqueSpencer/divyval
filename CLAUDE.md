@@ -128,7 +128,28 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs" — e aparecem em "Salvas"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,
   **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
-- **Falta:** agendar o coletor (launchd) apontando p/ prod após o deploy; apelidos de
+- **Atualização = agente local + botão (pedido do usuário, em vez de só cron):** **`collector/agent.py`**
+  fica parado em **`127.0.0.1:8791`** e roda a coleta quando a página pede (botão "↻ Atualizar" e ao abrir
+  a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`) **ou** a cada
+  `interval_min` (60) p/ o celular não ficar defasado. Instalação como serviço: **`collector/install.sh`**
+  (LaunchAgent `dev.divyval.news-agent`, log em `~/Library/Logs/divyval-news-agent.log`; `uninstall`
+  remove). **Ainda NÃO instalado** — depende do deploy e de o usuário gravar a senha no Keychain. No celular
+  não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já
+  respondeu (flag `news.agent.v1`), p/ o navegador do celular não pedir permissão de rede local à toa.
+- **Segurança (não afrouxar):**
+  - *Agente:* só loopback; rotas sem entrada (corpo ignorado) e resposta só com números; `Origin` em
+    allowlist (`allowed_origins`) **e** `Host` local (anti DNS-rebinding); POST sem `Origin` recusado;
+    1 coleta/min. Testado: origem estranha, `null`, subdomínio falso e Host forjado ⇒ 403.
+  - *Senha do app:* fora do arquivo — **Keychain** (`security add-generic-password -U -s
+    divyval-news-collector -a divyval -w`); o coletor recusa `api_url` http que não seja localhost.
+  - *Arquivos do grupo são conteúdo NÃO confiável servido da origem do app:* o tipo é decidido no
+    servidor pelos **bytes** (nunca pelo cliente) — só `%PDF-` abre inline; todo o resto sai como
+    `attachment` + `octet-stream` + `nosniff` (o grupo já mandou um relatório **.html** de 4 MB, que
+    inline rodaria script com a sessão do usuário). Capa só se for JPEG. No front, só PDF vai ao leitor.
+  - *Coletor:* `local_file()` garante que o caminho vindo do banco fica dentro da pasta de mídia do
+    WhatsApp (sem isso um caminho `../` subiria um arquivo qualquer do disco).
+  - `href` de fonte só `http(s)`.
+- **Falta:** deploy + instalar o agente apontando p/ prod; apelidos de
   empresa p/ casar por nome; card de notícias no detalhe da ação; newsletter por e-mail.
 
 ## Arquitetura (Cloudflare Pages + Functions)

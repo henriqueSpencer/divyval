@@ -58,7 +58,44 @@ def load_config():
     p = HERE / "config.local.json"
     if not p.exists():
         sys.exit(f"Crie {p} a partir de config.example.json.")
-    return json.loads(p.read_text(encoding="utf-8"))
+    cfg = json.loads(p.read_text(encoding="utf-8"))
+    u = urllib.parse.urlsplit(cfg.get("api_url", ""))
+    local = u.hostname in ("localhost", "127.0.0.1", "::1")
+    # a senha do app vai em Basic Auth: nunca em texto claro pela rede (http só no dev local)
+    if u.scheme != "https" and not (u.scheme == "http" and local):
+        sys.exit("api_url precisa ser https:// (http:// só para localhost).")
+    if not cfg.get("password") and not local:
+        cfg["password"] = keychain_password()
+    return cfg
+
+
+KEYCHAIN_SERVICE = "divyval-news-collector"
+
+
+def keychain_password():
+    """Senha do app guardada no Keychain do macOS (não em arquivo). Para gravar, uma vez:
+         security add-generic-password -U -s divyval-news-collector -a divyval -w
+       (o comando pergunta a senha sem mostrá-la)."""
+    r = subprocess.run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+                       capture_output=True, text=True, timeout=30)
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit("Senha do app não encontrada no Keychain. Grave com:\n"
+                 f"  security add-generic-password -U -s {KEYCHAIN_SERVICE} -a divyval -w")
+    return r.stdout.strip()
+
+
+def local_file(rel):
+    """Caminho do arquivo de mídia, garantidamente DENTRO da pasta de mídia do WhatsApp. O caminho vem do
+    banco (dado não confiável): sem esta checagem, um valor como "../../.ssh/id_rsa" faria o coletor
+    enviar um arquivo qualquer do disco para o servidor."""
+    if not rel:
+        return None
+    try:
+        f = (MEDIA_ROOT / rel).resolve()
+        f.relative_to(MEDIA_ROOT.resolve())
+    except (ValueError, OSError):
+        return None
+    return f if f.is_file() else None
 
 
 def clean_title(s):
@@ -160,11 +197,8 @@ def upload_files(cfg, items, need):
         if full:                             # servidor já avisou que o espaço acabou: não adianta insistir
             full += 1
             continue
-        if not it or not it.get("_path"):
-            missing += 1
-            continue
-        f = MEDIA_ROOT / it["_path"]
-        if not f.is_file():                  # ainda não baixado pelo WhatsApp Desktop
+        f = local_file(it.get("_path")) if it else None
+        if not f:                            # ainda não baixado pelo WhatsApp Desktop (ou caminho inválido)
             missing += 1
             continue
         if f.stat().st_size > limit:
@@ -185,6 +219,7 @@ def upload_files(cfg, items, need):
             print(f"  falhou o envio de {it['title'][:60]}: {e}")
     print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 40)} MB · {missing} sem arquivo local · {failed} com erro"
           + (f" · {full} sem espaço no servidor" if full else ""))
+    return ok
 
 
 def make_thumb(pdf, tmp):
@@ -211,8 +246,8 @@ def upload_thumbs(cfg, items, need):
     with tempfile.TemporaryDirectory() as tmp:
         for n in need:
             it = by_ext.get(n["ext_id"])
-            f = MEDIA_ROOT / it["_path"] if it and it.get("_path") else None
-            if not f or not f.is_file():
+            f = local_file(it.get("_path")) if it else None
+            if not f:
                 continue
             try:
                 data = make_thumb(f, tmp)
@@ -222,6 +257,31 @@ def upload_thumbs(cfg, items, need):
             except Exception:                # sem capa o card mostra um marcador; tenta de novo na próxima
                 failed += 1
     print(f"capas: {ok} enviadas · {failed} com erro")
+
+
+def collect(cfg, days=3, on_phase=None):
+    """Uma coleta completa: lê o banco, envia os itens e depois arquivos e capas. Devolve um resumo
+    só com números. `on_phase("files")` avisa quando o texto já está no servidor (o agente usa isso
+    para a página recarregar a lista sem esperar o upload dos PDFs)."""
+    con = connect()
+    try:
+        now_apple = datetime.now(timezone.utc).timestamp() - APPLE_EPOCH
+        items = fetch_items(con, cfg["group_jid"], now_apple - days * 86400, cfg.get("source", "whatsapp"))
+    finally:
+        con.close()
+    sent, need, need_t = 0, [], []
+    for i in range(0, len(items), 200):
+        r = post(cfg, items[i:i + 200])
+        sent += r.get("received", 0)
+        need += r.get("need_file", [])
+        need_t += r.get("need_thumb", [])
+    print(f"enviados: {sent} → {cfg['api_url']}")
+    if on_phase:
+        on_phase("files")
+    files = upload_files(cfg, items, need) if need else 0
+    if need_t:
+        upload_thumbs(cfg, items, need_t)
+    return {"items": sent, "files": files}
 
 
 def main():
@@ -255,17 +315,8 @@ def main():
         for it in items[-8:]:
             print(f"  {it['published_at'][:16]} [{it['kind']}] {(it['title'] or '')[:90]}")
         return
-    sent, need, need_t = 0, [], []
-    for i in range(0, len(items), 200):
-        r = post(cfg, items[i:i + 200])
-        sent += r.get("received", 0)
-        need += r.get("need_file", [])
-        need_t += r.get("need_thumb", [])
-    print(f"enviados: {sent} → {cfg['api_url']}")
-    if need:
-        upload_files(cfg, items, need)
-    if need_t:
-        upload_thumbs(cfg, items, need_t)
+    con.close()
+    collect(cfg, a.days)
 
 
 if __name__ == "__main__":

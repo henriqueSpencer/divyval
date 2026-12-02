@@ -2,6 +2,9 @@
   "group_jid": "0000000000000000000@g.us",
   "source": "whatsapp",
   "max_file_mb": 40,
-  "api_url": "http://localhost:8788",
-  "password": ""
+  "api_url": "https://divyval.pages.dev",
+  "password": "",
+  "agent_port": 8791,
+  "interval_min": 60,
+  "allowed_origins": ["https://divyval.pages.dev", "http://localhost:8788", "http://127.0.0.1:8788"]
 }

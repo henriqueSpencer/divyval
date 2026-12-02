@@ -40,6 +40,9 @@ const CSS=`
 @media (max-width:720px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px;}.pcard .nstar{opacity:1;}}
 .news-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px;}
 .news-tools .chip .n{opacity:.7;margin-left:4px;font-family:'IBM Plex Mono',monospace;font-size:11px;}
+.nrefresh{border-style:dashed;}
+.nrefresh.busy{opacity:.6;cursor:progress;}
+.nsync{font-size:12.5px;color:var(--text-mute);}
 .news-search{flex:1 1 180px;min-width:0;font:inherit;font-size:14px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);}
 .news-search:focus{outline:2px solid var(--accent-soft);border-color:var(--accent);}
 .news-day{font-family:'Space Grotesk','Inter',sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-mute);margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border);}
@@ -115,7 +118,7 @@ function itemHtml(it,mine){
   const open=N.open.has(it.id);
   const tks=(it.tickers||[]).map(t=>`<a class="ntk${mine.has(t)?' mine':''}" href="${tickerHref(t)}" title="${mine.has(t)?'Na sua carteira/monitoradas — ':''}abrir ${t}">${t}</a>`).join("");
   const kind=KIND_LBL[it.kind]?`<span class="nkind">${KIND_LBL[it.kind]}</span>`:"";
-  const src=it.url?`<a class="nitem-src" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Abrir a fonte ↗</a>`:"";
+  const src=/^https?:\/\//i.test(it.url||"")?`<a class="nitem-src" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Abrir a fonte ↗</a>`:"";
   const isDoc=it.kind==="doc",mb=it.file_size?(it.file_size/1048576).toLocaleString("pt-BR",{maximumFractionDigits:1})+" MB":"";
   // documento: com arquivo no storage vira link direto (abre o PDF em nova aba); sem arquivo, diz por quê
   const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir PDF${mb?" · "+mb:""}</a>`
@@ -144,10 +147,10 @@ function cardHtml(it){
     <div class="pcard-cover">${cover}${it.read_at?'':'<span class="pcard-new"></span>'}${flag}</div>
     <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar (não é apagado após 3 dias)'}" aria-label="Salvar">${STAR}</button>
     <div class="pcard-title">${esc(it.title||"Documento")}</div>
-    <div class="pcard-meta">${hm}${mb?" · "+mb:""}</div>
+    <div class="pcard-meta">${hm}${mb?" · "+mb:""}${it.file_path&&it.file_type!=="application/pdf"?" · baixar":""}</div>
   </article>`;
 }
-const docsWithFile=()=>N.items.filter(x=>x.kind==="doc"&&x.file_path);
+const docsWithFile=()=>N.items.filter(x=>x.kind==="doc"&&x.file_path&&x.file_type==="application/pdf");   // navegáveis no leitor
 function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
   document.querySelectorAll(`#newsList [data-doc="${it.id}"],#newsList .nitem[data-id="${it.id}"]`).forEach(el=>{el.classList.remove("unread");const d=el.querySelector(".pcard-new");if(d)d.remove();});
   patchItem(it.id,{read:true},()=>{it.read_at=null;});}
@@ -157,6 +160,8 @@ function openDoc(id){
   const it=N.items.find(x=>x.id===id);if(!it)return;
   if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>BIG?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
   markRead(it);
+  // só PDF abre no leitor; planilhas e outros tipos o servidor entrega como download (nunca inline — ver news-file)
+  if(it.file_type!=="application/pdf"){window.open("/api/news-file/"+id,"_blank","noopener");return;}
   if(window.innerWidth<1000){window.open("/api/news-file/"+id,"_blank","noopener");return;}
   N.read=id;drawReader();
   document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));
@@ -194,7 +199,9 @@ function dayLabel(d){
 function draw(){
   const box=$("newsList");if(!box)return;
   const grid=N.filter==="doc";$("newsWrap").classList.toggle("wide",grid);
-  $("newsChips").innerHTML=FILTERS.map(([k,l])=>`<button class="chip${N.filter===k?' active':''}" data-nf="${k}">${l}</button>`).join("");
+  $("newsChips").innerHTML=FILTERS.map(([k,l])=>`<button class="chip${N.filter===k?' active':''}" data-nf="${k}">${l}</button>`).join("")
+    +`<button class="chip nrefresh${N.syncing?' busy':''}" data-refresh title="Busca as mensagens novas no WhatsApp deste Mac (precisa do agente local rodando)"${N.syncing?" disabled":""}>↻ Atualizar</button>`
+    +(N.sync?`<span class="nsync">${esc(N.sync)}</span>`:"");
   if(N.loading&&!N.items.length){box.innerHTML='<div class="news-empty">Carregando…</div>';return;}
   if(N.error){box.innerHTML=`<div class="news-empty">${esc(N.error)}</div>`;return;}
   if(!N.items.length){
@@ -213,8 +220,9 @@ function draw(){
   box.innerHTML=html;
   if(N.read!=null)drawReader();                          // mantém barra (estrela, posição) em dia; fecha se o doc saiu da lista
 }
-async function load(append){
-  const seq=++N.seq;N.loading=true;N.error=null;if(!append){N.items=[];N.more=false;}draw();
+// keep=true: recarga "por baixo" (após uma coleta) — não esvazia a lista nem fecha o leitor enquanto busca
+async function load(append,keep){
+  const seq=++N.seq;N.loading=true;N.error=null;if(!append&&!keep){N.items=[];N.more=false;}draw();
   const p=new URLSearchParams({limit:N.filter==="doc"?"100":"50"});   // grade de capas: página maior
   if(append&&N.items.length)p.set("before",N.items[N.items.length-1].published_at);
   if(N.q)p.set("q",N.q);
@@ -233,6 +241,35 @@ async function load(append){
   }catch(e){if(seq!==N.seq)return;N.error="Não consegui carregar as notícias agora.";}
   N.loading=false;draw();
 }
+// ---- Atualizar: pede ao AGENTE LOCAL (collector/agent.py, só em 127.0.0.1) que rode a coleta agora.
+// As mensagens estão num arquivo do Mac, que nem o site nem o navegador leem — a página só consegue pedir.
+// O agente não recebe dado nenhum daqui (POST sem corpo) e só responde números/horários. Em aparelho sem
+// agente (celular) a chamada falha rápido e a tela segue com o que já foi coletado. A tentativa automática
+// ao abrir só acontece onde o agente já respondeu uma vez (flag local) — assim o celular nunca vê o
+// pedido de permissão de "rede local" do navegador sem ter clicado em Atualizar.
+const AGENT="http://127.0.0.1:8791",AGENT_FLAG="news.agent.v1";
+async function agentCall(path,method){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
+  try{const r=await fetch(AGENT+path,{method,signal:c.signal,cache:"no-store"});if(!r.ok)throw new Error("agent "+r.status);return await r.json();}
+  finally{clearTimeout(t);}
+}
+const hhmm=iso=>new Date(iso).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+async function refreshNews(manual){
+  if(N.syncing)return;N.syncing=true;N.sync="Buscando no WhatsApp deste Mac…";draw();
+  try{
+    let s=await agentCall("/refresh","POST"),early=false;
+    try{localStorage.setItem(AGENT_FLAG,"1");}catch(_){}
+    const until=Date.now()+10*60*1000;
+    while(s.running&&Date.now()<until){
+      if(s.phase==="files"&&!early){early=true;N.sync="Notícias atualizadas · enviando PDFs…";load(false,true);}   // o texto já chegou: não espera os PDFs
+      await new Promise(r=>setTimeout(r,2000));s=await agentCall("/status","GET");
+    }
+    N.sync=s.running?"Ainda enviando PDFs em segundo plano…":s.last?(s.last.ok?"Atualizado às "+hhmm(s.last.at):"A coleta falhou — veja o log do agente no Mac"):"";
+    N.syncing=false;load(false,true);
+  }catch(e){
+    N.syncing=false;N.sync=manual?"Coletor deste Mac não respondeu — mostrando o que já foi coletado":"";draw();
+  }
+}
 async function patchItem(id,body,undo){
   try{const r=await fetch("/api/news/"+id,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw 0;}
   catch(e){undo();draw();if(typeof fiiToast==="function")fiiToast("Não consegui salvar — tente de novo");}
@@ -243,6 +280,7 @@ function wire(){
     const chip=e.target.closest("[data-nf]");
     if(chip){N.filter=chip.dataset.nf;N.read=null;drawReader();try{localStorage.setItem("news.filter.v1",N.filter);}catch(_){}N.open.clear();load(false);return;}
     if(e.target.closest("#newsMoreBtn")){load(true);return;}
+    if(e.target.closest("[data-refresh]")){refreshNews(true);return;}
     const star=e.target.closest("[data-star]");
     if(star){const it=N.items.find(x=>x.id==star.dataset.star);if(!it)return;const was=it.saved;it.saved=!was;draw();patchItem(it.id,{saved:it.saved},()=>{it.saved=was;});return;}
     const nb=e.target.closest("[data-nrd]");
@@ -269,5 +307,8 @@ function wire(){
   });
   let t;$("newsSearch").addEventListener("input",e=>{clearTimeout(t);t=setTimeout(()=>{N.q=e.target.value.trim();N.open.clear();load(false);},350);});
 }
-window.renderNews=function(){wire();load(false);};
+window.renderNews=function(){wire();load(false);
+  let known=false;try{known=localStorage.getItem(AGENT_FLAG)==="1";}catch(_){}
+  if(known&&Date.now()-(N.lastAuto||0)>5*60*1000){N.lastAuto=Date.now();refreshNews(false);}   // ao abrir, no máx. a cada 5 min
+};
 })();

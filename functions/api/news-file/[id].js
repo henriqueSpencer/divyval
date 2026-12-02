@@ -8,6 +8,14 @@ import { storage, MAX_FILE, STORAGE_BUDGET } from "../../_lib/news.js";
 //   GET /api/news-file/{id}  — abre o arquivo no navegador (inline).
 //   …?thumb=1 (PUT/GET)      — capa: JPEG da 1ª página, gerado no Mac pelo coletor (objeto thumb/{id}).
 const MAX_THUMB = 1024 * 1024;
+// ⚠️ Os arquivos vêm de um grupo de WhatsApp = conteúdo NÃO confiável, servido da MESMA origem do app.
+// Um .html enviado no grupo e servido inline rodaria script com a sessão do usuário (XSS armazenado).
+// Por isso o tipo NUNCA vem do cliente: é decidido aqui pelos bytes. Só PDF de verdade (%PDF-) abre
+// inline; qualquer outra coisa sai como download (octet-stream + attachment). Capa só se for JPEG.
+const PDF = "application/pdf", BIN = "application/octet-stream";
+const startsWith = (buf, sig) => { const b = new Uint8Array(buf, 0, Math.min(sig.length, buf.byteLength)); return sig.every((v, i) => b[i] === v); };
+const isPdf = (buf) => startsWith(buf, [0x25, 0x50, 0x44, 0x46, 0x2d]);
+const isJpeg = (buf) => startsWith(buf, [0xff, 0xd8, 0xff]);
 async function item(env, raw) {
   const id = parseInt(raw, 10);
   if (!(id > 0)) return null;
@@ -22,6 +30,7 @@ export async function onRequestPut(context) {
   if (new URL(request.url).searchParams.get("thumb") === "1") {
     const img = await request.arrayBuffer();
     if (!img.byteLength || img.byteLength > MAX_THUMB) return json({ error: "capa vazia ou grande demais" }, 400);
+    if (!isJpeg(img)) return json({ error: "capa precisa ser JPEG" }, 415);
     const tp = `thumb/${it.id}`;
     const tr = await storage(env, tp, { method: "POST", headers: { "content-type": "image/jpeg", "x-upsert": "true" }, body: img });
     if (!tr.ok) return json({ error: `storage ${tr.status}: ${await tr.text()}` }, 502);
@@ -35,7 +44,7 @@ export async function onRequestPut(context) {
   const used = (await sel(env, `news_item?select=file_size&file_path=not.is.null&id=neq.${it.id}`))
     .reduce((a, r) => a + (+r.file_size || 0), 0);
   if (used + buf.byteLength > STORAGE_BUDGET) return json({ error: "orçamento de armazenamento esgotado", used }, 507);
-  const type = (request.headers.get("content-type") || "application/octet-stream").split(";")[0].trim();
+  const type = isPdf(buf) ? PDF : BIN;
   const path = String(it.id);
   const r = await storage(env, path, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: buf });
   if (!r.ok) return json({ error: `storage ${r.status}: ${await r.text()}` }, 502);
@@ -54,13 +63,12 @@ export async function onRequestGet(context) {
   if (!it || !it.file_path) return new Response("Arquivo não disponível", { status: 404 });
   const r = await storage(env, it.file_path);
   if (!r.ok) return new Response("Arquivo não disponível", { status: 404 });
-  const type = it.file_type || "application/octet-stream";
-  const ext = type === "application/pdf" ? ".pdf" : "";
-  const name = encodeURIComponent((it.title || "documento").slice(0, 120) + ext);
+  const pdf = it.file_type === PDF;
+  const name = encodeURIComponent((it.title || "documento").slice(0, 120) + (pdf ? ".pdf" : ""));
   return new Response(r.body, {
     headers: {
-      "content-type": type,
-      "content-disposition": `inline; filename*=UTF-8''${name}`,
+      "content-type": pdf ? PDF : BIN,
+      "content-disposition": `${pdf ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "cache-control": "private, max-age=3600",
       "x-content-type-options": "nosniff",
     },

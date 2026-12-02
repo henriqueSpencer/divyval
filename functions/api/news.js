@@ -10,7 +10,7 @@ export async function onRequestGet(context) {
   const u = new URL(context.request.url).searchParams;
   const limit = Math.min(100, Math.max(1, parseInt(u.get("limit") || "50", 10) || 50));
   const p = [
-    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved,file_path,file_size,thumb_path",
+    "select=id,source,kind,published_at,author,title,body,url,tickers,read_at,saved,file_path,file_size,file_type,thumb_path",
     "order=published_at.desc,id.desc",
     `limit=${limit + 1}`,
   ];
