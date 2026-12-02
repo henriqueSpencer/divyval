@@ -59,6 +59,10 @@ button{font-family:inherit;}
 .nav a:hover{background:var(--surface-2);color:var(--text);}
 .nav a.active{background:var(--nav-active);color:var(--accent);font-weight:600;}
 .nav a svg{width:20px;height:20px;flex:none;}
+/* ordem do menu por arrastar (initNavSort) */
+.nav a{-webkit-touch-callout:none;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;}
+.nav.nav-sorting,.nav.nav-sorting a{cursor:grabbing;}
+.nav a.nav-dragging{opacity:.6;outline:2px dashed var(--accent);outline-offset:-2px;background:var(--nav-active);}
 .side-foot{margin-top:auto;padding-top:14px;width:100%;display:flex;justify-content:center;}
 .theme-toggle{display:flex;align-items:center;justify-content:center;cursor:pointer;background:var(--surface-2);color:var(--text-soft);
   border:1px solid var(--border);border-radius:10px;padding:9px;font:inherit;transition:background .2s,border-color .2s,color .2s;}
@@ -2946,6 +2950,43 @@ $("cfgPayoutt").addEventListener("input",()=>$("cfgPayouttVal").textContent=pctv
 $("cfgFade").addEventListener("input",()=>$("cfgFadeVal").textContent=Math.round(+$("cfgFade").value)+" anos");
 ["cfgKe","cfgRoet","cfgPayoutt","cfgFade"].forEach(id=>$(id).addEventListener("change",saveConfig));
 function setActiveNav(r){document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.dataset.route===r));}
+// ===== Ordem do menu: clicar e arrastar um ícone muda a posição (salva neste navegador) =====
+// Pointer events (mouse e toque) em vez do drag-and-drop nativo, que não existe no toque: com o mouse o
+// arrasto começa após 6px; no toque, segurando ~0,35s (p/ não brigar com o toque normal nem com o scroll).
+// Serve p/ a barra lateral (vertical) e p/ a barra inferior do celular (horizontal) — a direção sai do CSS.
+// Itens novos do menu (fora da ordem salva) entram no fim; um clique logo após soltar é ignorado.
+(function initNavSort(){
+  const nav=$("nav"),KEY="divyval.navOrder.v1";if(!nav)return;
+  const links=()=>[...nav.querySelectorAll("a[data-route]")];
+  try{const o=JSON.parse(localStorage.getItem(KEY)||"null");
+    if(Array.isArray(o)){const by={};links().forEach(a=>by[a.dataset.route]=a);
+      o.forEach(r=>{if(by[r]){nav.appendChild(by[r]);delete by[r];}});Object.values(by).forEach(a=>nav.appendChild(a));}}catch(e){}
+  let drag=null,sx=0,sy=0,active=false,timer=null,suppress=false;
+  const start=()=>{if(!drag)return;active=true;drag.classList.add("nav-dragging");nav.classList.add("nav-sorting");};
+  const end=()=>{clearTimeout(timer);if(!drag)return;
+    drag.classList.remove("nav-dragging");nav.classList.remove("nav-sorting");
+    if(active){try{localStorage.setItem(KEY,JSON.stringify(links().map(a=>a.dataset.route)));}catch(e){}
+      suppress=true;setTimeout(()=>{suppress=false;},80);}
+    drag=null;active=false;};
+  nav.addEventListener("pointerdown",e=>{const a=e.target.closest("a[data-route]");if(!a||e.button>0)return;
+    drag=a;sx=e.clientX;sy=e.clientY;active=false;clearTimeout(timer);
+    if(e.pointerType!=="mouse")timer=setTimeout(start,350);});
+  window.addEventListener("pointermove",e=>{if(!drag)return;
+    if(!active){const d=Math.hypot(e.clientX-sx,e.clientY-sy);
+      if(e.pointerType==="mouse"){if(d>6)start();}
+      else if(d>10){clearTimeout(timer);drag=null;}        // mexeu antes de segurar: é scroll/toque, não arrasto
+      if(!active)return;}
+    const el=document.elementFromPoint(e.clientX,e.clientY),t=el&&el.closest?el.closest("#nav a[data-route]"):null;
+    if(!t||t===drag)return;
+    const r=t.getBoundingClientRect(),row=getComputedStyle(nav).flexDirection.startsWith("row");
+    const after=row?e.clientX>r.left+r.width/2:e.clientY>r.top+r.height/2;
+    nav.insertBefore(drag,after?t.nextSibling:t);});
+  window.addEventListener("pointerup",end);window.addEventListener("pointercancel",end);
+  nav.addEventListener("click",e=>{if(suppress){e.preventDefault();e.stopPropagation();}},true);
+  nav.addEventListener("dragstart",e=>e.preventDefault());                       // sem o arrasto nativo de link
+  nav.addEventListener("touchmove",e=>{if(active)e.preventDefault();},{passive:false});   // arrastando: a página não rola
+  nav.addEventListener("contextmenu",e=>{if(active||timer)e.preventDefault();});  // segurar no celular não abre o menu do link
+})();
 function openStock(s,mode){
   currentStock=s;previewModel=(s&&s.modelo)||M2;show("detail");renderPeriods();
   if(mode==="metodologia"){setActiveNav("metodologia");

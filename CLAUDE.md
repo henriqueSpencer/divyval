@@ -481,6 +481,13 @@ variables no `<style>`, temas claro/escuro:
   É **aditivo** (ilustra números já calculados; não altera valuation). O passo a passo do
   DDM/OE/R1 e todas as explicações ficam intactos — mudou só a "roupa" (fonte/cor).
 
+## Ordem do menu por arrastar (dez/2026)
+Os ícones da barra lateral (e da barra inferior no celular) mudam de posição com **clicar e arrastar**
+(`initNavSort` no `index.html`, logo após `setActiveNav`). Pointer events (não o drag-and-drop nativo, que
+não existe no toque): mouse começa após 6px; toque exige **segurar ~0,35s**. A ordem fica em
+**localStorage `divyval.navOrder.v1`** (por navegador — não sincroniza entre aparelhos); rota nova fora da
+ordem salva entra no fim. O clique logo após soltar é ignorado (não navega).
+
 ## Mobile (camada responsiva, ago/2026)
 **FIIs (set/2026) espelham a camada das ações:** no celular a tabela `.ftbl` some e `renderFiiList()` desenha
 **cards** (`fiiCardHtml`, mesmas classes `.scard/.scm-*`), com barra `.scr-mtools` própria (`#fiiSearch`,
