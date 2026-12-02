@@ -150,6 +150,14 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   grupo real (só ~2% dos itens são repetição de fato): boletins recorrentes têm título igual todo dia e NÃO
   são repetição ("Radar Market Live", "Morning Call", "X | Análise Técnica de Hoje") → título idêntico só
   agrupa se o corpo também bate; títulos parecidos exigem Jaccard ≥ 0,7, ≤ 18h e números não conflitantes.
+- **Painel lateral p/ TUDO (pedido do usuário, 02/dez/2026):** em tela ≥ 1000px, clicar em qualquer notícia
+  (texto, link, imagem, áudio, vídeo) abre no mesmo painel da direita usado pelos PDFs, em formato de artigo
+  (`articleHtml`: data, título, ativos, mídia inteira, texto, botão da fonte) — a linha fica marcada (`.sel`)
+  e não expande na lista. `openItem(id)` decide (PDF → iframe; notícia → artigo; devolve `false` em tela
+  estreita, e aí a notícia expande no lugar como antes); `navList()` é o que ←/→ percorrem; o corpo do painel
+  (`.nrd-body`) só é recriado quando muda o item. `.main` perde o max-width enquanto o painel está aberto.
+  O botão ↗ da barra abre o PDF ou a página da fonte (sites de notícia bloqueiam iframe, então link não é
+  embutido).
 - **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
   `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs" — e aparecem em "Salvas"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,

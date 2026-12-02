@@ -9,7 +9,7 @@ const CSS=`
 /* PDFs: grade de capas ocupando a largura toda; com o leitor aberto vira 2 colunas (lista | leitor fixo) */
 .news-wrap.wide .news-col{max-width:none;}
 .news-wrap.reading{display:grid;grid-template-columns:minmax(360px,1fr) minmax(520px,1100px);gap:22px;align-items:start;}
-.main:has(.news-wrap.wide){max-width:none;}
+.main:has(.news-wrap.wide),.main:has(.news-wrap.reading){max-width:none;}
 .news-reader{position:sticky;top:12px;height:calc(100vh - 24px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;min-width:0;}
 .news-reader[hidden]{display:none;}
 .nrd-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);}
@@ -18,7 +18,23 @@ const CSS=`
 .nrd-btn{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-soft);cursor:pointer;font:inherit;font-size:13px;font-weight:600;}
 .nrd-btn:hover:not(:disabled){color:var(--text);border-color:var(--text-mute);}
 .nrd-btn:disabled{opacity:.35;cursor:default;}
-.nrd-frame{flex:1;width:100%;border:0;background:var(--surface-2);}
+.nrd-body{flex:1;min-height:0;overflow:auto;}
+.nrd-body.pdf{overflow:hidden;display:flex;}
+.nrd-frame{flex:1;width:100%;height:100%;border:0;background:var(--surface-2);}
+/* notícia (texto, link, imagem, áudio, vídeo) aberta no painel: coluna de leitura centralizada */
+.nrd-article{max-width:76ch;margin:0 auto;padding:28px 36px 64px;font-size:17px;line-height:1.75;color:var(--text);overflow-wrap:anywhere;}
+.nrd-when{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--text-mute);text-transform:uppercase;letter-spacing:.04em;}
+.nrd-h{font-family:'Space Grotesk','Inter',sans-serif;font-size:25px;line-height:1.25;font-weight:600;letter-spacing:-.01em;margin:8px 0 14px;}
+.nrd-article .nitem-meta{margin:0 0 18px;}
+.nrd-article p{margin:0 0 1em;}
+.nrd-article a:not(.ntk):not(.nitem-src){color:var(--accent-2);text-decoration:underline;text-underline-offset:2px;}
+.nrd-article .nimg{margin:0 0 20px;}
+.nrd-article .nimg img{max-height:none;width:100%;}
+.nrd-article .naudio{width:100%;margin:0 0 20px;}
+.nrd-article .nvideo{margin:0 0 20px;max-height:62vh;}
+.nrd-article .nitem-src{margin-top:10px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);}
+.nitem.sel{background:var(--surface);box-shadow:-16px 0 0 var(--surface),16px 0 0 var(--surface),inset 0 0 0 0 transparent;}
+.nitem.sel .nitem-title{color:var(--accent);}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:18px 16px;margin-bottom:8px;}
 .pcard{position:relative;cursor:pointer;border-radius:12px;min-width:0;}
 .pcard-cover{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden;background:var(--surface-2);border:1px solid var(--border);box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s;}
@@ -153,7 +169,7 @@ function itemHtml(it,mine,dupN,withDate){
     :`<p style="color:var(--text-mute)">${it.file_size>BIG?"Vídeo grande demais para guardar — abra no WhatsApp.":"Vídeo ainda não enviado pelo coletor."}</p>`):"";
   const body=isDoc?"":full+video+(onlyLink?"":fmtBody(it.body||""))+src;
   const ttl=it.title||exc.slice(0,110)||(it.kind==="image"?"Imagem sem legenda":"(sem título)");
-  return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
+  return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}${N.read===it.id?' sel':''}" data-id="${it.id}">
     <div class="nitem-head">
       <span class="nitem-time">${withDate?d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+"<br>":""}${hm}</span>
       <div><div class="nitem-title${it.title||exc?'':' mute'}">${esc(ttl)}</div>
@@ -179,45 +195,76 @@ function cardHtml(it){
     <div class="pcard-meta">${hm}${mb?" · "+mb:""}${it.file_path&&it.file_type!=="application/pdf"?" · baixar":""}</div>
   </article>`;
 }
+// Conteúdo de uma notícia no painel lateral (texto, link, imagem, áudio, vídeo). Mesmas peças da lista,
+// em formato de artigo: data, título, ativos citados, mídia inteira, texto completo e o link da fonte.
+function articleHtml(it,mine){
+  const d=new Date(it.published_at),hm=d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),u="/api/news-file/"+it.id;
+  const txt=plain(it.body),poster=it.thumb_path?u+"?thumb=1":"";
+  const tks=(it.tickers||[]).map(t=>`<a class="ntk${mine.has(t)?' mine':''}" href="${tickerHref(t)}" title="abrir ${t}">${t}</a>`).join("");
+  const src=/^https?:\/\//i.test(it.url||"")?`<a class="nitem-src" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Abrir a fonte ↗</a>`:"";
+  const none=w=>`<p style="color:var(--text-mute)">${it.file_size>BIG?w+" grande demais para guardar — abra no WhatsApp.":w+" ainda não enviado pelo coletor."}</p>`;
+  const media=it.kind==="image"?(it.file_path?`<a class="nimg" href="${u}" target="_blank" rel="noopener" title="Abrir a imagem em nova aba"><img src="${u}" alt=""></a>`:"")
+    :it.kind==="video"?(it.file_path?`<video class="nvideo" controls preload="metadata"${poster?` poster="${poster}"`:""} src="${u}"></video>`:none("Vídeo"))
+    :it.kind==="audio"?(it.file_path?`<audio class="naudio" controls preload="metadata" src="${u}"></audio>`:none("Áudio")):"";
+  const ttl=it.title||txt.slice(0,110)||(it.kind==="image"?"Imagem sem legenda":"(sem título)");
+  return `<article class="nrd-article" data-id="${it.id}"><div class="nrd-when">${dayLabel(d)} · ${hm}${KIND_LBL[it.kind]?" · "+KIND_LBL[it.kind]:""}</div>
+    <h2 class="nrd-h">${esc(ttl)}</h2>${tks?`<div class="nitem-meta">${tks}</div>`:""}${media}${txt?fmtBody(it.body):""}${src}</article>`;
+}
 const allItems=()=>N.items.concat(Object.values(N.dups||{}));
-const docsWithFile=()=>N.items.filter(x=>x.kind==="doc"&&x.file_path&&x.file_type==="application/pdf");   // navegáveis no leitor
+const isPdf=x=>x.kind==="doc"&&!!x.file_path&&x.file_type==="application/pdf";
+const navList=()=>N.items.filter(x=>x.kind==="doc"?isPdf(x):true);   // o que ←/→ percorrem no painel: notícias e PDFs com arquivo
 function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
   document.querySelectorAll(`#newsList [data-doc="${it.id}"],#newsList .nitem[data-id="${it.id}"]`).forEach(el=>{el.classList.remove("unread");const d=el.querySelector(".pcard-new");if(d)d.remove();});
   patchItem(it.id,{read:true},()=>{it.read_at=null;});}
-// Leitor lateral: o PDF abre à direita (viewer nativo do navegador num iframe) e a lista continua à vista.
-// Em tela estreita (<1000px) não há espaço p/ dividir: abre em nova aba.
-function openDoc(id){
-  const it=allItems().find(x=>x.id===id);if(!it)return;
-  if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>BIG?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
+// Painel lateral: PDF (viewer nativo num iframe) OU notícia (texto/link/imagem/áudio/vídeo) abrem à direita e
+// a lista continua à vista. Em tela estreita (<1000px) não há espaço p/ dividir: PDF vai p/ nova aba e a
+// notícia abre no próprio lugar (quem chama trata o retorno false).
+function openItem(id){
+  const it=allItems().find(x=>x.id===id);if(!it)return false;
+  if(it.kind!=="doc"){
+    if(window.innerWidth<1000)return false;
+    markRead(it);N.read=id;drawReader();selectRow(id);return true;
+  }
+  if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>BIG?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return true;}
   markRead(it);
   // só PDF abre no leitor; planilhas e outros tipos o servidor entrega como download (nunca inline — ver news-file)
-  if(it.file_type!=="application/pdf"){window.open("/api/news-file/"+id,"_blank","noopener");return;}
-  if(window.innerWidth<1000){window.open("/api/news-file/"+id,"_blank","noopener");return;}
-  N.read=id;drawReader();
+  if(it.file_type!=="application/pdf"){window.open("/api/news-file/"+id,"_blank","noopener");return true;}
+  if(window.innerWidth<1000){window.open("/api/news-file/"+id,"_blank","noopener");return true;}
+  N.read=id;drawReader();selectRow(id);return true;
+}
+const openDoc=openItem;
+function selectRow(id){
   document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));
-  const card=document.querySelector(`#newsList [data-doc="${id}"]`);if(card){card.classList.add("sel");card.scrollIntoView({block:"nearest",behavior:"smooth"});}
+  const el=document.querySelector(`#newsList [data-doc="${id}"],#newsList .nitem[data-id="${id}"]`);
+  if(el){el.classList.add("sel");el.scrollIntoView({block:"nearest",behavior:"smooth"});}
 }
 function closeDoc(){N.read=null;drawReader();document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));}
-function stepDoc(dir){const L=docsWithFile(),i=L.findIndex(x=>x.id===N.read),n=L[i+dir];if(i>=0&&n)openDoc(n.id);}
+function stepDoc(dir){const L=navList(),i=L.findIndex(x=>x.id===N.read),n=L[i+dir];if(i>=0&&n)openItem(n.id);}
 function drawReader(){
   const box=$("newsReader"),wrap=$("newsWrap"),it=N.read!=null&&allItems().find(x=>x.id===N.read);
   wrap.classList.toggle("reading",!!it);
   if(!it){N.read=null;box.hidden=true;box.innerHTML="";return;}
-  const L=docsWithFile(),i=L.findIndex(x=>x.id===it.id);
-  const bar=box.querySelector(".nrd-bar"),frame=box.querySelector("iframe");
+  const L=navList(),i=L.findIndex(x=>x.id===it.id),pdf=isPdf(it);
+  // "abrir fora": o arquivo (PDF) ou a página da fonte (link); notícia só de texto não tem para onde ir
+  const out=pdf?"/api/news-file/"+it.id:(/^https?:\/\//i.test(it.url||"")?it.url:"");
   const barHtml=`<button class="nrd-btn" data-nrd="prev" title="Anterior (←)" ${i<=0?"disabled":""}>←</button>
-    <button class="nrd-btn" data-nrd="next" title="Próximo (→)" ${i>=L.length-1?"disabled":""}>→</button>
-    <span class="nrd-pos">${i+1}/${L.length}</span>
-    <div class="nrd-title" title="${esc(it.title||"")}">${esc(it.title||"Documento")}</div>
+    <button class="nrd-btn" data-nrd="next" title="Próxima (→)" ${i<0||i>=L.length-1?"disabled":""}>→</button>
+    ${i>=0?`<span class="nrd-pos">${i+1}/${L.length}</span>`:""}
+    <div class="nrd-title" title="${esc(it.title||"")}">${esc(it.title||(pdf?"Documento":""))}</div>
     <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar (não é apagado após 3 dias)'}" aria-label="Salvar">${STAR}</button>
-    <a class="nrd-btn" href="/api/news-file/${it.id}" target="_blank" rel="noopener" title="Abrir em nova aba">↗</a>
+    ${out?`<a class="nrd-btn" href="${esc(out)}" target="_blank" rel="noopener noreferrer" title="${pdf?"Abrir o PDF em nova aba":"Abrir a fonte em nova aba"}">↗</a>`:""}
     <button class="nrd-btn" data-nrd="close" title="Fechar (Esc)">✕</button>`;
-  const src=`/api/news-file/${it.id}#view=FitH`;
-  if(bar&&frame){bar.innerHTML=barHtml;
-    // só troca o iframe se mudou o documento (estrela não recarrega o PDF); iframe NOVO em vez de mudar o src,
-    // p/ cada PDF aberto não virar uma entrada no histórico do navegador (o "voltar" sairia andando pelos PDFs)
-    if(frame.dataset.id!=it.id){const nf=document.createElement("iframe");nf.className="nrd-frame";nf.dataset.id=it.id;nf.title="Leitor de PDF";nf.src=src;frame.replaceWith(nf);}}
-  else box.innerHTML=`<div class="nrd-bar">${barHtml}</div><iframe class="nrd-frame" data-id="${it.id}" src="${src}" title="Leitor de PDF"></iframe>`;
+  if(!box.querySelector(".nrd-bar")||!box.querySelector(".nrd-body"))box.innerHTML='<div class="nrd-bar"></div><div class="nrd-body"></div>';
+  box.querySelector(".nrd-bar").innerHTML=barHtml;
+  // O corpo só é refeito quando MUDA o item (marcar estrela não recarrega o PDF nem para o áudio). Elemento
+  // novo a cada troca: o iframe do PDF não vira entrada no histórico do navegador e a rolagem volta ao topo.
+  const body=box.querySelector(".nrd-body");
+  if(body.dataset.id!==String(it.id)){
+    const nb=document.createElement("div");nb.className="nrd-body"+(pdf?" pdf":"");nb.dataset.id=String(it.id);
+    nb.innerHTML=pdf?`<iframe class="nrd-frame" src="/api/news-file/${it.id}#view=FitH" title="Leitor de PDF"></iframe>`
+      :articleHtml(it,new Set([...cartTickers(),...watchTickers()]));
+    body.replaceWith(nb);
+  }
   box.hidden=false;
 }
 function dayLabel(d){
@@ -337,16 +384,17 @@ function wire(){
     if(card){openDoc(+card.dataset.doc);return;}
     if(e.target.closest("a"))return;                      // links (ticker, fonte) seguem o href
     if(e.target.closest("audio,video"))return;            // mexer no player não abre/fecha a notícia
+    if(e.target.closest("#newsReader"))return;            // cliques dentro do painel (texto, imagem) não são da lista
     const head=e.target.closest(".nitem-head");
     if(head){const art=head.parentElement,id=+art.dataset.id,it=allItems().find(x=>x.id===id);if(!it)return;
-      if(it.kind==="doc"){openDoc(id);return;}            // documento não tem corpo p/ expandir: abre no leitor
+      if(openItem(id))return;                             // tela larga (ou PDF): abre no painel da direita; senão expande no lugar
       if(N.open.has(id)){N.open.delete(id);art.classList.remove("open");return;}
       N.open.add(id);art.classList.add("open");
       if(!it.read_at){it.read_at=new Date().toISOString();art.classList.remove("unread");patchItem(id,{read:true},()=>{it.read_at=null;});}
     }
   });
   // dar play num áudio/vídeo conta como leitura ("play" não borbulha: captura no contêiner)
-  view.addEventListener("play",e=>{const art=e.target.closest&&e.target.closest(".nitem"),it=art&&allItems().find(x=>x.id===+art.dataset.id);if(it)markRead(it);},true);
+  view.addEventListener("play",e=>{const art=e.target.closest&&e.target.closest(".nitem,.nrd-article"),it=art&&allItems().find(x=>x.id===+art.dataset.id);if(it)markRead(it);},true);
   // teclado: Esc fecha o leitor, ←/→ trocam de documento (fora de campos de texto), Enter abre o card focado
   document.addEventListener("keydown",e=>{
     if(view.hidden||/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||"")))return;
