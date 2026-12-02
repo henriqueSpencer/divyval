@@ -174,8 +174,11 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   **carregado sob demanda** por `openNews()` no `index.html`; injeta o próprio CSS; prefixo `news`/`N`).
 - **Atualização = agente local + botão (pedido do usuário, em vez de só cron):** **`collector/agent.py`**
   fica parado em **`127.0.0.1:8791`** e roda a coleta quando a página pede (botão "↻ Atualizar" e ao abrir
-  a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`) **ou** a cada
-  `interval_min` (60) p/ o celular não ficar defasado. Instalação como serviço: **`collector/install.sh`**
+  a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`), **quando chega mensagem
+  nova no grupo** (a cada `watch_sec` = 60 s compara `group_signature()` — id/data da última mensagem + mídias
+  já baixadas entre as 300 últimas, ~0,1 s, só banco local — com a da última coleta; sem janela de tempo, que
+  deslizaria e dispararia coleta à toa) **ou**, como rede de segurança, a cada `interval_min` (60). Antes
+  (só de hora em hora) o usuário via PDFs recentes faltando. Instalação como serviço: **`collector/install.sh`**
   (LaunchAgent `dev.divyval.news-agent`, log em `~/Library/Logs/divyval-news-agent.log`; `uninstall`
   remove). No celular
   não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Agente local do coletor de notícias — fica parado no Mac e roda a coleta quando:
   · a página do DIVYVAL pede (botão "Atualizar" / ao abrir a aba Notícias), ou
-  · passou `interval_min` (padrão 60) desde a última coleta (para o celular não ficar defasado).
+  · chegou mensagem nova no grupo (confere o banco local a cada `watch_sec`, padrão 60 s), ou
+  · passou `interval_min` (padrão 60) desde a última coleta (rede de segurança).
 
 Superfície de ataque — é um servidor HTTP na máquina do usuário, então é mínimo de propósito:
   · escuta SÓ em 127.0.0.1 (nunca na rede);
@@ -33,10 +34,11 @@ cfg = wn.load_config()
 PORT = int(cfg.get("agent_port", 8791))
 ORIGINS = set(cfg.get("allowed_origins", DEFAULT_ORIGINS))
 INTERVAL = max(5, float(cfg.get("interval_min", 60))) * 60
+WATCH = max(20, float(cfg.get("watch_sec", 60)))       # de quanto em quanto tempo olha se chegou algo
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 lock = threading.Lock()
-state = {"running": False, "phase": None, "started": 0.0, "ended": 0.0, "last": None}   # last: {at, ok, items, files}
+state = {"running": False, "phase": None, "started": 0.0, "ended": 0.0, "last": None, "sig": None}   # last: {at, ok, items, files}
 
 
 def now_iso():
@@ -45,7 +47,10 @@ def now_iso():
 
 def run_collect():
     try:
-        r = wn.collect(wn.load_config(), on_phase=lambda p: state.__setitem__("phase", p))
+        c = wn.load_config()
+        sig = wn.group_signature(c)       # tirada ANTES de coletar: o que chegar durante a coleta dispara outra
+        r = wn.collect(c, on_phase=lambda p: state.__setitem__("phase", p))
+        state["sig"] = sig
         last = {"at": now_iso(), "ok": True, "items": r["items"], "files": r["files"]}
     except BaseException as e:    # inclui o sys.exit() do coletor (config/banco/senha ausentes)
         print(f"coleta falhou: {type(e).__name__}: {e}", file=sys.stderr)
@@ -128,17 +133,26 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def scheduler():
-    """Coleta periódica. Usa relógio de parede (não monotônico): ao acordar do repouso, o atraso conta."""
+    """Coleta quando chega mensagem nova no grupo (compara a impressão digital do banco local com a da
+    última coleta) e, de qualquer forma, a cada INTERVAL. Usa relógio de parede (não monotônico): ao
+    acordar do repouso, o atraso conta."""
     while True:
-        if time.time() - state["started"] >= INTERVAL:
+        due = time.time() - state["started"] >= INTERVAL
+        if not due and not state["running"]:
+            try:
+                due = wn.group_signature(cfg) != state["sig"]
+            except BaseException:         # banco indisponível agora: a coleta periódica cobre
+                pass
+        if due:
             trigger()
-        time.sleep(60)
+        time.sleep(WATCH)
 
 
 def main():
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)     # loopback apenas
     threading.Thread(target=scheduler, daemon=True).start()
-    print(f"agente de notícias em http://127.0.0.1:{PORT} · origens: {sorted(ORIGINS)} · a cada {INTERVAL / 60:g} min")
+    print(f"agente de notícias em http://127.0.0.1:{PORT} · origens: {sorted(ORIGINS)} · "
+          f"olha o grupo a cada {WATCH:g} s · coleta de segurança a cada {INTERVAL / 60:g} min")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

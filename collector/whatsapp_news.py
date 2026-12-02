@@ -279,6 +279,27 @@ def upload_thumbs(cfg, items, need):
     print(f"capas: {ok} enviadas · {failed} com erro")
 
 
+def group_signature(cfg):
+    """Impressão digital barata do grupo: (id e data da mensagem mais recente, nº de mídias já baixadas entre
+    as 300 últimas). O agente compara com a da última coleta para saber se chegou algo — uma consulta local
+    de ~0,1 s, sem falar com o servidor. As mídias baixadas entram porque o arquivo de um PDF pode terminar
+    de baixar depois que a mensagem já apareceu. De propósito NÃO usa janela de tempo: uma janela desliza, e
+    cada mensagem antiga que saísse dela mudaria a assinatura e dispararia uma coleta à toa."""
+    con = connect()
+    try:
+        return con.execute(
+            """SELECT max(Z_PK), max(ZMESSAGEDATE), count(ZMEDIALOCALPATH) FROM (
+                 SELECT m.Z_PK, m.ZMESSAGEDATE, i.ZMEDIALOCALPATH
+                 FROM ZWAMESSAGE m JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
+                 LEFT JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM
+                 WHERE s.ZCONTACTJID = ? AND m.ZMESSAGETYPE IN (0, 1, 2, 3, 7, 8)
+                 ORDER BY m.ZMESSAGEDATE DESC LIMIT 300)""",
+            (cfg["group_jid"],),
+        ).fetchone()
+    finally:
+        con.close()
+
+
 def collect(cfg, days=3, on_phase=None):
     """Uma coleta completa: lê o banco, envia os itens e depois arquivos e capas. Devolve um resumo
     só com números. `on_phase("files")` avisa quando o texto já está no servidor (o agente usa isso
