@@ -385,8 +385,36 @@ async function agentCall(path,method,ms){
 async function lnaState(){try{return (await navigator.permissions.query({name:"local-network-access"})).state;}catch(e){return null;}}
 const LNA_HELP="clique no ícone à esquerda do endereço do site → Configurações do site → Acesso à rede local → Permitir, e recarregue a página";
 const hhmm=iso=>new Date(iso).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+// Safari/Firefox bloqueiam fetch de https → http://127.0.0.1 (conteúdo misto), mas deixam NAVEGAR até lá.
+// Então o botão abre uma janelinha servida pelo próprio agente (/go): ela dispara a coleta, manda o andamento
+// de volta por postMessage (só aceitamos mensagens vindas da origem do agente) e se fecha sozinha.
+function refreshViaPopup(){
+  N.syncing=true;N.sync="Buscando no WhatsApp deste Mac…";draw();
+  const w=window.open(AGENT+"/go?o="+encodeURIComponent(location.origin),"dvnews","popup,width=420,height=240");
+  if(!w){N.syncing=false;N.sync="O navegador bloqueou a janelinha do coletor — permita pop-ups para este site e clique em Atualizar de novo.";draw();return;}
+  let got=false,timer;
+  const finish=msg=>{window.removeEventListener("message",onMsg);clearTimeout(timer);N.syncing=false;N.sync=msg;load(false,true);};
+  const onMsg=e=>{
+    if(e.origin!==AGENT||!e.data||e.data.type!=="dvnews")return;
+    got=true;const s=e.data;
+    if(s.error){finish("A coleta falhou — veja o log do agente no Mac");return;}
+    if(!s.done)return;
+    try{localStorage.setItem(AGENT_FLAG,"popup");}catch(_){}
+    if(s.running){finish("Notícias atualizadas · PDFs ainda subindo em segundo plano");setTimeout(()=>load(false,true),40000);setTimeout(()=>load(false,true),120000);}
+    else finish(s.last&&s.last.ok?"Atualizado às "+hhmm(s.last.at):s.last?"A coleta falhou — veja o log do agente no Mac":"");
+  };
+  window.addEventListener("message",onMsg);
+  // sem nenhuma mensagem em 8 s: a janela não conseguiu abrir o agente (não está rodando neste aparelho)
+  timer=setTimeout(function chk(){if(!got){try{w.close();}catch(_){}finish("Coletor deste Mac não respondeu (o agente está rodando?) — mostrando o que já foi coletado");}
+    else timer=setTimeout(()=>{if(N.syncing)finish("Notícias atualizadas");},5*60*1000);},8000);
+}
+// O estado da permissão é consultado já no carregamento e guardado: o Safari só deixa abrir janela se o
+// window.open acontecer DENTRO do clique — depois de um await o gesto do usuário pode não valer mais.
+let LNA;lnaState().then(v=>{LNA=v;});
 async function refreshNews(manual){
   if(N.syncing)return;
+  // navegador sem a permissão de rede local do Chrome, em https: o fetch seria bloqueado → janelinha (só no clique)
+  if(LNA===null&&location.protocol==="https:"){if(manual)refreshViaPopup();return;}
   const perm=await lnaState();
   if(perm==="denied"){if(manual){N.sync="O navegador está bloqueando o acesso ao coletor deste Mac. Para liberar: "+LNA_HELP+".";draw();}return;}
   if(perm==="prompt"&&!manual)return;                    // o pedido de permissão só aparece quando o usuário clica
@@ -409,7 +437,6 @@ async function refreshNews(manual){
       const now=await lnaState(),https=location.protocol==="https:";
       N.sync=now==="denied"?"O acesso à rede local foi negado. Para liberar: "+LNA_HELP+"."
         :now==="prompt"?"A permissão de rede local não foi respondida — clique em Atualizar de novo e escolha Permitir."
-        :now===null&&https?"Este navegador não deixa o site falar com o coletor deste Mac (funciona no Chrome). Mostrando o que já foi coletado; a coleta automática de hora em hora continua valendo."
         :"Coletor deste Mac não respondeu (o agente está rodando?) — mostrando o que já foi coletado";
     }else N.sync="";
     draw();

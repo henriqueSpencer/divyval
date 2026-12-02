@@ -201,9 +201,18 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   estado é `prompt` o `fetch` fica pendurado esperando o usuário responder ao balão, e o limite de 5 s fazia a
   página desistir antes ("Atualizar não funciona"). Agora `refreshNews` consulta
   `navigator.permissions.query({name:"local-network-access"})` (`lnaState`): em `prompt` espera até 2 min e
-  avisa p/ clicar em Permitir; em `denied` explica como liberar; navegador sem essa permissão (Safari/Firefox)
-  em https recebe a mensagem de que só funciona no Chrome. A tentativa automática ao abrir não dispara o
+  avisa p/ clicar em Permitir; em `denied` explica como liberar. A tentativa automática ao abrir não dispara o
   balão (só o clique). De `localhost` nada disso aparece — por isso o teste local não pegou.
+- **Safari (o navegador que o usuário usa) e Firefox:** bloqueiam `fetch` de https → `http://127.0.0.1`
+  (conteúdo misto), mas deixam **navegar** até lá. Então, quando não existe a permissão do Chrome
+  (`LNA===null`) em https, o botão chama `refreshViaPopup()`: abre uma janelinha em **`GET /go`** do agente
+  (HTML fixo — `GO_PAGE` em `agent.py`), que dispara a coleta same-origin, manda o andamento ao site por
+  `postMessage` (o site só aceita mensagens com `origin` = agente; a página só envia p/ origem da allowlist)
+  e se fecha. O `window.open` precisa ocorrer **dentro do clique** (por isso o estado da permissão é lido no
+  carregamento, sem `await` no caminho). Sem certificado local e sem polling. Risco aceito: qualquer site
+  pode abrir `/go` e provocar uma coleta — a mesma de sempre, sem dados, no máx. 1/min. Testado no Chrome
+  forçando esse caminho (janela abriu, mandou 8 mensagens, fechou em 4,5 s); **falta o usuário confirmar no
+  Safari de verdade**.
 - **Não testado ainda:** layout e arrastar por toque no celular.
 - **Falta / ideias do usuário:** resumo diário por IA do que importa (carteira/monitoradas primeiro — precisa
   de chave de API como secret; falta definir o formato) e transcrição dos áudios; **casar notícia por nome de
