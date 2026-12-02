@@ -33,6 +33,12 @@ const CSS=`
 .nrd-article .naudio{width:100%;margin:0 0 20px;}
 .nrd-article .nvideo{margin:0 0 20px;max-height:62vh;}
 .nrd-article .nitem-src{margin-top:10px;padding:8px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);}
+/* conteúdo da página do link, trazido pelo servidor em modo leitura (/api/news-page) */
+.npage{margin-top:28px;padding-top:18px;border-top:1px solid var(--border);}
+.npage-h{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--text-mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:14px;}
+.npage-h b{color:var(--text-soft);font-weight:600;}
+.npage h4{font-family:'Space Grotesk','Inter',sans-serif;font-size:18.5px;line-height:1.3;font-weight:600;margin:1.3em 0 .5em;}
+.npage-msg{font-size:14.5px;color:var(--text-mute);}
 .nitem.sel{background:var(--surface);box-shadow:-16px 0 0 var(--surface),16px 0 0 var(--surface),inset 0 0 0 0 transparent;}
 .nitem.sel .nitem-title{color:var(--accent);}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:18px 16px;margin-bottom:8px;}
@@ -210,6 +216,33 @@ function articleHtml(it,mine){
   return `<article class="nrd-article" data-id="${it.id}"><div class="nrd-when">${dayLabel(d)} · ${hm}${KIND_LBL[it.kind]?" · "+KIND_LBL[it.kind]:""}</div>
     <h2 class="nrd-h">${esc(ttl)}</h2>${tks?`<div class="nitem-meta">${tks}</div>`:""}${media}${txt?fmtBody(it.body):""}${src}</article>`;
 }
+// Conteúdo da página do link, dentro do app: o servidor busca a página e devolve só o texto (os portais não
+// deixam ser embutidos em iframe). Vem como texto puro e é escapado aqui — nenhum HTML do site é inserido.
+// auto=true busca na hora (mensagem que é só a manchete + link); senão fica um botão, porque quando o grupo
+// já colou a matéria inteira na mensagem o conteúdo da página seria o mesmo texto de novo.
+const PAGES=new Map();
+function pageHtml(r,it){
+  const out=`<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">abrir a fonte ↗</a>`;
+  if(!r.ok)return `<div class="npage-msg">Não deu para trazer o texto desta página para cá${r.reason?" — "+esc(r.reason):""}. Dá para ${out}.</div>`;
+  const chars=r.paragraphs.reduce((a,x)=>a+x.text.length,0);
+  return `<div class="npage-h">Conteúdo da página · <b>${esc(r.site||"")}</b>${chars<1200?" · texto curto: a página pode ter paywall":""}</div>`
+    +r.paragraphs.map(x=>x.t==="h"?`<h4>${esc(x.text)}</h4>`:`<p>${esc(x.text)}</p>`).join("")
+    +`<div class="npage-msg">Texto extraído automaticamente; pode faltar parte do conteúdo (gráficos, tabelas). Vale ${out}.</div>`;
+}
+function attachPage(host,it,auto){
+  if(!host||!/^https?:\/\//i.test(it.url||"")||host.querySelector(".npage"))return;
+  const sec=document.createElement("section");sec.className="npage";host.appendChild(sec);
+  const run=async()=>{
+    sec.innerHTML='<div class="npage-msg">Buscando o conteúdo da página…</div>';
+    let r=PAGES.get(it.id);
+    if(!r){try{const x=await fetch("/api/news-page/"+it.id);r=await x.json();}catch(e){r={ok:false,reason:"sem conexão"};}
+      if(!r||!Array.isArray(r.paragraphs))r={ok:false,reason:r&&r.reason};PAGES.set(it.id,r);}
+    if(sec.isConnected)sec.innerHTML=pageHtml(r,it);
+  };
+  if(auto)run();
+  else{sec.innerHTML='<button class="btn" type="button">Ver o conteúdo da página aqui</button>';sec.querySelector("button").onclick=run;}
+}
+const pageAuto=it=>plain(it.body).length<1500;
 const allItems=()=>N.items.concat(Object.values(N.dups||{}));
 const isPdf=x=>x.kind==="doc"&&!!x.file_path&&x.file_type==="application/pdf";
 const navList=()=>N.items.filter(x=>x.kind==="doc"?isPdf(x):true);   // o que ←/→ percorrem no painel: notícias e PDFs com arquivo
@@ -264,6 +297,7 @@ function drawReader(){
     nb.innerHTML=pdf?`<iframe class="nrd-frame" src="/api/news-file/${it.id}#view=FitH" title="Leitor de PDF"></iframe>`
       :articleHtml(it,new Set([...cartTickers(),...watchTickers()]));
     body.replaceWith(nb);
+    if(!pdf)attachPage(nb.querySelector(".nrd-article"),it,pageAuto(it));
   }
   box.hidden=false;
 }
@@ -389,7 +423,7 @@ function wire(){
     if(head){const art=head.parentElement,id=+art.dataset.id,it=allItems().find(x=>x.id===id);if(!it)return;
       if(openItem(id))return;                             // tela larga (ou PDF): abre no painel da direita; senão expande no lugar
       if(N.open.has(id)){N.open.delete(id);art.classList.remove("open");return;}
-      N.open.add(id);art.classList.add("open");
+      N.open.add(id);art.classList.add("open");attachPage(art.querySelector(".nitem-body"),it,pageAuto(it));
       if(!it.read_at){it.read_at=new Date().toISOString();art.classList.remove("unread");patchItem(id,{read:true},()=>{it.read_at=null;});}
     }
   });

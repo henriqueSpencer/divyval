@@ -156,8 +156,18 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   e não expande na lista. `openItem(id)` decide (PDF → iframe; notícia → artigo; devolve `false` em tela
   estreita, e aí a notícia expande no lugar como antes); `navList()` é o que ←/→ percorrem; o corpo do painel
   (`.nrd-body`) só é recriado quando muda o item. `.main` perde o max-width enquanto o painel está aberto.
-  O botão ↗ da barra abre o PDF ou a página da fonte (sites de notícia bloqueiam iframe, então link não é
-  embutido).
+  O botão ↗ da barra abre o PDF ou a página da fonte.
+- **Conteúdo do link dentro do painel = "modo leitura" (pedido do usuário):** os portais bloqueiam iframe
+  (`X-Frame-Options`/`frame-ancestors` — conferido: Globo, Valor, Times Brasil, Itaú), então
+  **`GET /api/news-page/{id}`** busca a página **no servidor** e devolve só o texto do artigo
+  (`{ok, site, url, title, paragraphs:[{t:"p"|"h", text}], reason}`), cache de 6h no edge. Extração por
+  heurística sem biblioteca (maior `<article>` → `<main>` → página; `p/h2/h3/li/blockquote`). Front:
+  `attachPage()` acrescenta a seção "Conteúdo da página · site" ao artigo — **automático** quando a mensagem
+  é curta (< 1500 caracteres) e **atrás de um botão** quando o grupo já colou a matéria inteira. Medido:
+  10 de 14 sites trazem texto; falham Spotify, páginas montadas por JS e sites que dão 403 a datacenter (XP,
+  Itaú); paywall devolve texto curto (a tela avisa). **Segurança:** não é proxy aberto (recebe o id e só
+  busca a URL gravada no item), só http(s) sem IP literal/host interno, redirecionamentos validados salto a
+  salto, limites de tempo/tamanho, e **nenhum HTML do site chega ao navegador** (texto puro, escapado no front).
 - **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
   `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs" — e aparecem em "Salvas"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,
@@ -222,6 +232,7 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
     api/news.js, api/news/[id].js ← feed (filtros, busca, versões repetidas) / marcar lida-salva
     api/news-ingest.js        ← POST: porta de entrada das notícias (upsert idempotente + limpeza)
     api/news-file/[id].js     ← PUT/GET do arquivo e da capa (PDF, imagem, áudio, vídeo; Range → 206)
+    api/news-page/[id].js     ← GET: texto da página do link, extraído no servidor (modo leitura)
   news.js                     ← front da aba Notícias (carregado sob demanda pelo index.html)
   collector/                  ← roda NO MAC do usuário, não no Pages: whatsapp_news.py (coletor),
                                 dedupe.py (repetidas), agent.py (agente local 127.0.0.1) e install.sh
@@ -510,7 +521,8 @@ Pesos e concentração vêm do **valor de mercado** (`qtd × preço ao vivo`). C
   (PATCH/DELETE), `/api/macro` (Selic + IPCA-12m do BCB), FIIs: `/api/fiis`, `/api/fii/{ticker}`,
   `/api/fii-dpu?t=…`, `/api/fii-state`, `/api/fii-premissa|fii-watchlist|fii-carteira/{ticker}`.
   Notícias: `/api/news` (GET feed), `/api/news/{id}` (PATCH lida/salva), `/api/news-ingest` (POST do
-  coletor), `/api/news-file/{id}[?thumb=1]` (PUT do coletor / GET do arquivo ou capa).
+  coletor), `/api/news-file/{id}[?thumb=1]` (PUT do coletor / GET do arquivo ou capa),
+  `/api/news-page/{id}` (GET texto da página do link).
   Cache no edge (preços 15 min, histórico 30 min, macro 12h, proventos de FII 6h).
 - O gráfico de preços tem **seleção por clique-e-arrasto** (mostra a variação % entre dois pontos).
 - O frontend cai nos dados de exemplo embutidos se as Functions estiverem fora. O `bootstrap`
