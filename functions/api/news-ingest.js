@@ -1,5 +1,5 @@
 import { json } from "../_lib/http.js";
-import { validTickers, extractTickers, KINDS, clip, cutoffIso, purgeOld } from "../_lib/news.js";
+import { validTickers, extractTickers, KINDS, HAS_FILE, HAS_THUMB, clip, cutoffIso, purgeOld } from "../_lib/news.js";
 
 // POST /api/news-ingest — porta de entrada única de notícias (coletor do WhatsApp, e depois e-mail/RSS).
 // Body: { items: [{ source, ext_id, kind, published_at, author?, title?, body?, url?, file_size?,
@@ -55,7 +55,7 @@ export async function onRequestPost(context) {
   await purgeOld(env);
   return json({
     ok: true, received: rows.length, skipped_old: skipped,
-    need_file: saved.filter((x) => (x.kind === "doc" || x.kind === "image") && !x.file_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
-    need_thumb: saved.filter((x) => x.kind === "doc" && !x.thumb_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
+    need_file: saved.filter((x) => HAS_FILE.has(x.kind) && !x.file_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
+    need_thumb: saved.filter((x) => HAS_THUMB.has(x.kind) && !x.thumb_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
   });
 }

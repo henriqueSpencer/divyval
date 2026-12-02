@@ -54,5 +54,7 @@ export async function purgeOld(env) {
   await del(env, "news_item", f);
 }
 
-export const KINDS = new Set(["text", "link", "image", "doc"]);
+export const KINDS = new Set(["text", "link", "image", "doc", "audio", "video"]);
+export const HAS_FILE = new Set(["doc", "image", "audio", "video"]);   // tipos que têm arquivo no storage
+export const HAS_THUMB = new Set(["doc", "video"]);                    // capa (1ª página / quadro do vídeo)
 export const clip = (s, n) => (s == null ? null : String(s).slice(0, n));

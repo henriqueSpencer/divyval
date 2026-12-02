@@ -63,6 +63,11 @@ const CSS=`
 .nfile:hover{border-color:var(--accent);}
 .nimg-th{display:block;margin-top:8px;max-width:min(100%,300px);max-height:170px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);}
 .nitem.open .nimg-th{display:none;}
+.naudio{display:block;margin-top:9px;width:min(100%,440px);height:38px;}
+.nvid-th{position:relative;display:inline-block;}
+.nvid-th::after{content:"▶";position:absolute;left:50%;top:calc(50% + 4px);transform:translate(-50%,-50%);width:42px;height:42px;border-radius:50%;background:rgba(20,20,18,.62);color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center;padding-left:3px;}
+.nitem.open .nvid-th{display:none;}
+.nvideo{display:block;max-width:100%;max-height:70vh;border-radius:10px;background:#000;margin:0 0 14px;}
 .nimg{display:block;margin:0 0 14px;}
 .nimg img{display:block;max-width:100%;max-height:80vh;border-radius:10px;border:1px solid var(--border);}
 .nitem-title.mute{color:var(--text-mute);font-weight:500;}
@@ -121,7 +126,7 @@ function fmtBody(text){
 }
 const plain=s=>String(s||"").replace(/https?:\/\/\S+/g,"").replace(/[*_~]/g,"").replace(/\s+/g," ").trim();
 const STAR='<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l2.7 5.9 6.3.7-4.7 4.4 1.3 6.4L12 17.2 6.4 20.4l1.3-6.4L3 9.6l6.3-.7z" fill-opacity="var(--fo,0)"/></svg>';
-const KIND_LBL={link:"link",image:"imagem",doc:"PDF"};
+const KIND_LBL={link:"link",image:"imagem",doc:"PDF",audio:"áudio",video:"vídeo"};
 
 function itemHtml(it,mine,dupN,withDate){
   const d=new Date(it.published_at),hm=d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
@@ -139,13 +144,20 @@ function itemHtml(it,mine,dupN,withDate){
   const hasImg=it.kind==="image"&&it.file_path,imgUrl="/api/news-file/"+it.id;
   const thumb=hasImg?`<img class="nimg-th" loading="lazy" decoding="async" src="${imgUrl}" alt="">`:"";
   const full=hasImg?`<a class="nimg" href="${imgUrl}" target="_blank" rel="noopener" title="Abrir a imagem em nova aba"><img loading="lazy" decoding="async" src="${imgUrl}" alt=""></a>`:"";
-  const body=isDoc?"":full+(onlyLink?"":fmtBody(it.body||""))+src;
+  // áudio: o player fica na própria linha (toca sem abrir); vídeo: quadro inicial na linha, player ao abrir.
+  // preload="none": nada é baixado até dar play (são ~150 itens por dia).
+  const player=it.kind==="audio"?(it.file_path?`<audio class="naudio" controls preload="none" src="${imgUrl}"></audio>`:`<span class="nkind">áudio ainda não enviado</span>`):"";
+  const poster=it.thumb_path?`/api/news-file/${it.id}?thumb=1`:"";
+  const vthumb=it.kind==="video"&&poster?`<span class="nvid-th"><img class="nimg-th" loading="lazy" decoding="async" src="${poster}" alt=""></span>`:"";
+  const video=it.kind==="video"?(it.file_path?`<video class="nvideo" controls preload="none"${poster?` poster="${poster}"`:""} src="${imgUrl}"></video>`
+    :`<p style="color:var(--text-mute)">${it.file_size>BIG?"Vídeo grande demais para guardar — abra no WhatsApp.":"Vídeo ainda não enviado pelo coletor."}</p>`):"";
+  const body=isDoc?"":full+video+(onlyLink?"":fmtBody(it.body||""))+src;
   const ttl=it.title||exc.slice(0,110)||(it.kind==="image"?"Imagem sem legenda":"(sem título)");
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
     <div class="nitem-head">
       <span class="nitem-time">${withDate?d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+"<br>":""}${hm}</span>
       <div><div class="nitem-title${it.title||exc?'':' mute'}">${esc(ttl)}</div>
-        ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}${thumb}
+        ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}${thumb}${vthumb}${player}
         ${(tks||kind||file||dupN)?`<div class="nitem-meta">${dupN?`<button class="ndup-btn" data-dup="${esc(it.dup_group)}" title="A mesma notícia chegou mais de uma vez (reenvio ou fontes diferentes). Nada foi removido: clique para ver as outras versões.">${dupN+1} versões ${N.dupOpen.has(it.dup_group)?"▾":"▸"}</button>`:""}${tks}${isDoc?file:kind}</div>`:""}</div>
       <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar para depois'}" aria-label="Salvar">${STAR}</button>
     </div>
@@ -324,6 +336,7 @@ function wire(){
     const card=e.target.closest("[data-doc]");
     if(card){openDoc(+card.dataset.doc);return;}
     if(e.target.closest("a"))return;                      // links (ticker, fonte) seguem o href
+    if(e.target.closest("audio,video"))return;            // mexer no player não abre/fecha a notícia
     const head=e.target.closest(".nitem-head");
     if(head){const art=head.parentElement,id=+art.dataset.id,it=allItems().find(x=>x.id===id);if(!it)return;
       if(it.kind==="doc"){openDoc(id);return;}            // documento não tem corpo p/ expandir: abre no leitor
@@ -332,6 +345,8 @@ function wire(){
       if(!it.read_at){it.read_at=new Date().toISOString();art.classList.remove("unread");patchItem(id,{read:true},()=>{it.read_at=null;});}
     }
   });
+  // dar play num áudio/vídeo conta como leitura ("play" não borbulha: captura no contêiner)
+  view.addEventListener("play",e=>{const art=e.target.closest&&e.target.closest(".nitem"),it=art&&allItems().find(x=>x.id===+art.dataset.id);if(it)markRead(it);},true);
   // teclado: Esc fecha o leitor, ←/→ trocam de documento (fora de campos de texto), Enter abre o card focado
   document.addEventListener("keydown",e=>{
     if(view.hidden||/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||"")))return;

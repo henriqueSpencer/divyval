@@ -48,6 +48,9 @@ def _same(a, b):
     gap = abs(a["t"] - b["t"]) / 3600
     if gap > REPOST_HOURS:
         return False
+    # mídia sem legenda reenviada: mesmo tipo e mesmo tamanho em bytes = o mesmo arquivo (não há texto p/ comparar)
+    if a["fs"] and a["fs"] == b["fs"] and a["kind"] == b["kind"]:
+        return True
     jt = _jac(a["tw"], b["tw"]) if min(len(a["tw"]), len(b["tw"])) >= 3 else 0.0
     jb = _jac(a["bw"], b["bw"]) if min(len(a["bw"]), len(b["bw"])) >= 8 else 0.0
     if jt >= 0.95:                               # mesmo título: repost só se números e corpo também batem
@@ -68,7 +71,10 @@ def assign_groups(items):
             continue
         title, body = it.get("title") or "", it.get("body") or ""
         feats.append({
-            "it": it, "t": datetime.fromisoformat(it["published_at"]).timestamp(),
+            "it": it, "kind": it.get("kind"),
+            # só mídia SEM legenda: boletins reusam a mesma imagem de capa com texto diferente a cada dia
+            "fs": it.get("file_size") if it.get("_bare") else None,
+            "t": datetime.fromisoformat(it["published_at"]).timestamp(),
             "tw": _words(title), "tn": _nums(title),
             "bw": _words(title + " " + body[:800]), "bn": _nums(body[:800]),
         })

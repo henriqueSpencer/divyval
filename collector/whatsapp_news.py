@@ -43,8 +43,9 @@ WA_DIR = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.sha
 DB_PATH = WA_DIR / "ChatStorage.sqlite"
 MEDIA_ROOT = WA_DIR / "Message"     # ZMEDIALOCALPATH é relativo a esta pasta ("Media/<jid>/…")
 APPLE_EPOCH = 978307200          # ZMESSAGEDATE conta segundos desde 2001-01-01 UTC
-# ZMESSAGETYPE: 0 texto · 1 imagem · 7 link com prévia · 8 documento (os demais são ignorados)
-KIND = {0: "text", 1: "image", 7: "link", 8: "doc"}
+# ZMESSAGETYPE: 0 texto · 1 imagem · 2 vídeo · 3 áudio · 7 link com prévia · 8 documento
+# (os demais — 6/10/12/14 — são avisos do sistema e mensagens apagadas, sem conteúdo)
+KIND = {0: "text", 1: "image", 2: "video", 3: "audio", 7: "link", 8: "doc"}
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
 TITLE_MAX = 160
 
@@ -128,25 +129,27 @@ def fetch_items(con, jid, since_apple, source):
     rows = con.execute(
         """
         SELECT m.ZSTANZAID, m.ZMESSAGETYPE, m.ZMESSAGEDATE, m.ZTEXT, i.ZTITLE,
-               i.ZAUTHORNAME, i.ZMEDIALOCALPATH, i.ZFILESIZE
+               i.ZAUTHORNAME, i.ZMEDIALOCALPATH, i.ZFILESIZE, i.ZMOVIEDURATION
         FROM ZWAMESSAGE m
         JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
         LEFT JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM
-        WHERE s.ZCONTACTJID = ? AND m.ZMESSAGEDATE >= ? AND m.ZMESSAGETYPE IN (0, 1, 7, 8)
+        WHERE s.ZCONTACTJID = ? AND m.ZMESSAGEDATE >= ? AND m.ZMESSAGETYPE IN (0, 1, 2, 3, 7, 8)
           AND m.ZSTANZAID IS NOT NULL
         ORDER BY m.ZMESSAGEDATE
         """,
         (jid, since_apple),
     ).fetchall()
     items = []
-    for stanza, mtype, mdate, text, media_title, fname, lpath, fsize in rows:
+    for stanza, mtype, mdate, text, media_title, fname, lpath, fsize, dur in rows:
         kind = KIND[mtype]
         extra = {}
-        if kind == "image":                 # imagem: a legenda é o texto; o arquivo (gráfico, tabela) vai junto
-            text, media_title = media_title, None
-            extra = {"file_size": fsize, "_path": lpath, "_name": "imagem.jpg"}
-        if kind == "image" and not (text or "").strip():
-            title, body = None, None        # sem legenda: a imagem é o conteúdo (não se omite nada do grupo)
+        if kind in ("image", "video", "audio"):   # mídia: a legenda é o texto; o arquivo vai junto
+            text, media_title = media_title or text, None
+            extra = {"file_size": fsize, "_path": lpath, "_name": kind}
+        if kind in ("image", "video", "audio") and not (text or "").strip():
+            # sem legenda: a mídia é o conteúdo (não se omite nada do grupo). Áudio/vídeo levam a duração.
+            title, body = (None if kind == "image" else f"{'Áudio' if kind == 'audio' else 'Vídeo'} · {int(dur or 0) // 60}:{int(dur or 0) % 60:02d}"), None
+            extra["_bare"] = True           # sem legenda: o dedupe compara pelo arquivo
         elif kind == "doc":
             # o nome original do arquivo fica em ZAUTHORNAME (às vezes em ZTEXT); o do disco é um UUID
             name = (fname or text or media_title or "").strip()
@@ -209,7 +212,8 @@ def upload_files(cfg, items, need):
             continue
         ctype = mimetypes.guess_type(it.get("_name") or f.name)[0] or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         try:
-            call(cfg, "PUT", f"/api/news-file/{n['id']}", f.read_bytes(), ctype, timeout=300)
+            data = to_m4a(f) if it["kind"] == "audio" else None
+            call(cfg, "PUT", f"/api/news-file/{n['id']}", data or f.read_bytes(), ctype, timeout=300)
             ok += 1
         except urllib.error.HTTPError as e:
             if e.code == 507:                # orçamento de armazenamento do servidor esgotado
@@ -223,6 +227,19 @@ def upload_files(cfg, items, need):
     print(f"arquivos: {ok} enviados · {big} acima de {cfg.get('max_file_mb', 40)} MB · {missing} sem arquivo local · {failed} com erro"
           + (f" · {full} sem espaço no servidor" if full else ""))
     return ok
+
+
+def to_m4a(f):
+    """Áudio do WhatsApp é Ogg Opus, que o Safari/iPhone não toca em versões antigas → converte p/ M4A (AAC)
+    com o afconvert do macOS. Se a conversão falhar, devolve None e o original é enviado como está."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "a.m4a"
+            subprocess.run(["afconvert", "-f", "m4af", "-d", "aac", "-b", "40000", str(f), str(out)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True)
+            return out.read_bytes()
+    except Exception:
+        return None
 
 
 def make_thumb(pdf, tmp):

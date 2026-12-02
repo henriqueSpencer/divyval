@@ -128,6 +128,14 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   (`need_file` cobre `doc` e `image`; ~110 KB cada, ~9 MB por 3 dias). Imagem **sem legenda também entra**
   (título vazio → "Imagem sem legenda") — regra do usuário: **não omitir nada do grupo**. Servidor só aceita
   JPEG/PNG por magic bytes p/ `kind=image`; miniatura na linha, inteira ao abrir.
+- **Áudios e vídeos do grupo** (`ZMESSAGETYPE` 3 e 2; `kind` `audio`/`video`): o áudio do WhatsApp é **Ogg Opus**,
+  que Safari/iPhone antigos não tocam → o coletor converte p/ **M4A/AAC** com `afconvert` (macOS; se falhar
+  envia o original). Sem legenda o título vira "Áudio · m:ss" / "Vídeo · m:ss". Player `<audio>` na própria
+  linha (toca sem abrir a notícia; `preload="none"`); vídeo mostra o quadro inicial (capa via `qlmanage`,
+  `HAS_THUMB`) e o `<video>` ao abrir. **`GET /api/news-file/{id}` repassa `Range`** ao storage e devolve
+  **206** — sem isso o Safari não toca e não dá p/ avançar. Dar play marca como lida (evento `play` em
+  captura). Tipo aceito por magic bytes + `kind` (`OggS`, `ftyp`); mídia sem legenda reenviada é agrupada
+  como repetida pelo tamanho idêntico do arquivo (`_bare` no coletor).
 - **Repetidas (`dup_group`) — agrupar, nunca esconder (regra do usuário):** `collector/dedupe.py` marca as
   versões da mesma notícia (reenvio ou fontes diferentes) com `dup_group` = `ext_id` da mais antiga; a tela
   mostra só a mais recente com o botão **"N versões"**, que abre as outras logo abaixo (`.ndups`). O feed
