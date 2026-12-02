@@ -36,6 +36,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import dedupe
+
 HERE = Path(__file__).resolve().parent
 WA_DIR = Path.home() / "Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
 DB_PATH = WA_DIR / "ChatStorage.sqlite"
@@ -140,11 +142,12 @@ def fetch_items(con, jid, since_apple, source):
     for stanza, mtype, mdate, text, media_title, fname, lpath, fsize in rows:
         kind = KIND[mtype]
         extra = {}
-        if kind == "image":                 # imagem: o conteúdo é a legenda; sem legenda não há o que ler
+        if kind == "image":                 # imagem: a legenda é o texto; o arquivo (gráfico, tabela) vai junto
             text, media_title = media_title, None
-            if not (text or "").strip():
-                continue
-        if kind == "doc":
+            extra = {"file_size": fsize, "_path": lpath, "_name": "imagem.jpg"}
+        if kind == "image" and not (text or "").strip():
+            title, body = None, None        # sem legenda: a imagem é o conteúdo (não se omite nada do grupo)
+        elif kind == "doc":
             # o nome original do arquivo fica em ZAUTHORNAME (às vezes em ZTEXT); o do disco é um UUID
             name = (fname or text or media_title or "").strip()
             title = clean_title(re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name).replace("_", " ")) or "Documento"
@@ -269,6 +272,7 @@ def collect(cfg, days=3, on_phase=None):
         items = fetch_items(con, cfg["group_jid"], now_apple - days * 86400, cfg.get("source", "whatsapp"))
     finally:
         con.close()
+    dedupe.assign_groups(items)          # marca as versões repetidas da mesma notícia (nada é descartado)
     sent, need, need_t = 0, [], []
     for i in range(0, len(items), 200):
         r = post(cfg, items[i:i + 200])

@@ -16,6 +16,10 @@ const PDF = "application/pdf", BIN = "application/octet-stream";
 const startsWith = (buf, sig) => { const b = new Uint8Array(buf, 0, Math.min(sig.length, buf.byteLength)); return sig.every((v, i) => b[i] === v); };
 const isPdf = (buf) => startsWith(buf, [0x25, 0x50, 0x44, 0x46, 0x2d]);
 const isJpeg = (buf) => startsWith(buf, [0xff, 0xd8, 0xff]);
+const isPng = (buf) => startsWith(buf, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+// Tipos que podem abrir inline: PDF e imagem raster (não executam script na origem). SVG fica de fora.
+const INLINE = new Set([PDF, "image/jpeg", "image/png"]);
+const sniff = (buf) => (isPdf(buf) ? PDF : isJpeg(buf) ? "image/jpeg" : isPng(buf) ? "image/png" : BIN);
 async function item(env, raw) {
   const id = parseInt(raw, 10);
   if (!(id > 0)) return null;
@@ -26,7 +30,7 @@ async function item(env, raw) {
 export async function onRequestPut(context) {
   const { env, request, params } = context;
   const it = await item(env, params.id);
-  if (!it || it.kind !== "doc") return json({ error: "documento não encontrado" }, 404);
+  if (!it || (it.kind !== "doc" && it.kind !== "image")) return json({ error: "item sem arquivo" }, 404);
   if (new URL(request.url).searchParams.get("thumb") === "1") {
     const img = await request.arrayBuffer();
     if (!img.byteLength || img.byteLength > MAX_THUMB) return json({ error: "capa vazia ou grande demais" }, 400);
@@ -44,7 +48,8 @@ export async function onRequestPut(context) {
   const used = (await sel(env, `news_item?select=file_size&file_path=not.is.null&id=neq.${it.id}`))
     .reduce((a, r) => a + (+r.file_size || 0), 0);
   if (used + buf.byteLength > STORAGE_BUDGET) return json({ error: "orçamento de armazenamento esgotado", used }, 507);
-  const type = isPdf(buf) ? PDF : BIN;
+  const type = sniff(buf);
+  if (it.kind === "image" && !type.startsWith("image/")) return json({ error: "imagem precisa ser JPEG ou PNG" }, 415);
   const path = String(it.id);
   const r = await storage(env, path, { method: "POST", headers: { "content-type": type, "x-upsert": "true" }, body: buf });
   if (!r.ok) return json({ error: `storage ${r.status}: ${await r.text()}` }, 502);
@@ -63,12 +68,13 @@ export async function onRequestGet(context) {
   if (!it || !it.file_path) return new Response("Arquivo não disponível", { status: 404 });
   const r = await storage(env, it.file_path);
   if (!r.ok) return new Response("Arquivo não disponível", { status: 404 });
-  const pdf = it.file_type === PDF;
-  const name = encodeURIComponent((it.title || "documento").slice(0, 120) + (pdf ? ".pdf" : ""));
+  const inline = INLINE.has(it.file_type);
+  const ext = { [PDF]: ".pdf", "image/jpeg": ".jpg", "image/png": ".png" }[it.file_type] || "";
+  const name = encodeURIComponent((it.title || "documento").slice(0, 120) + ext);
   return new Response(r.body, {
     headers: {
-      "content-type": pdf ? PDF : BIN,
-      "content-disposition": `${pdf ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
+      "content-type": inline ? it.file_type : BIN,
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "cache-control": "private, max-age=3600",
       "x-content-type-options": "nosniff",
     },

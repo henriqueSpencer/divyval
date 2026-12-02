@@ -124,6 +124,17 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   (`.news-wrap.reading` = grid 2 colunas; `.main` perde o max-width no filtro PDFs via `:has`). ←/→ trocam
   de documento, Esc fecha; o iframe é **substituído** (não muda `src`) p/ não sujar o histórico do
   navegador. Abaixo de 1000px não divide: abre em nova aba.
+- **Imagens do grupo** (gráficos, tabelas): o coletor envia o JPEG original pelo mesmo `PUT /api/news-file/{id}`
+  (`need_file` cobre `doc` e `image`; ~110 KB cada, ~9 MB por 3 dias). Imagem **sem legenda também entra**
+  (título vazio → "Imagem sem legenda") — regra do usuário: **não omitir nada do grupo**. Servidor só aceita
+  JPEG/PNG por magic bytes p/ `kind=image`; miniatura na linha, inteira ao abrir.
+- **Repetidas (`dup_group`) — agrupar, nunca esconder (regra do usuário):** `collector/dedupe.py` marca as
+  versões da mesma notícia (reenvio ou fontes diferentes) com `dup_group` = `ext_id` da mais antiga; a tela
+  mostra só a mais recente com o botão **"N versões"**, que abre as outras logo abaixo (`.ndups`). O feed
+  devolve em `dups` as versões que ficaram fora da página/filtro. Heurística **conservadora** calibrada no
+  grupo real (só ~2% dos itens são repetição de fato): boletins recorrentes têm título igual todo dia e NÃO
+  são repetição ("Radar Market Live", "Morning Call", "X | Análise Técnica de Hoje") → título idêntico só
+  agrupa se o corpo também bate; títulos parecidos exigem Jaccard ≥ 0,7, ≤ 18h e números não conflitantes.
 - **Leitura:** `GET /api/news` (`limit`, `before`, `q`, `tickers=A,B` [overlap], `unread`, `saved`,
   `kind=doc`; documentos ficam fora do feed padrão, no filtro "PDFs" — e aparecem em "Salvas"),
   `PATCH /api/news/{id}` `{read, saved}`. Front em **`news.js`** (arquivo próprio, script clássico,

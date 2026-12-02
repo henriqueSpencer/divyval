@@ -2,7 +2,8 @@ import { json } from "../_lib/http.js";
 import { validTickers, extractTickers, KINDS, clip, cutoffIso, purgeOld } from "../_lib/news.js";
 
 // POST /api/news-ingest — porta de entrada única de notícias (coletor do WhatsApp, e depois e-mail/RSS).
-// Body: { items: [{ source, ext_id, kind, published_at, author?, title?, body?, url? }] } (até 500).
+// Body: { items: [{ source, ext_id, kind, published_at, author?, title?, body?, url?, file_size?,
+//   dup_group? }] } (até 500). dup_group = ext_id da versão mais antiga da mesma notícia (collector/dedupe.py).
 // Idempotente: upsert por (source, ext_id) — reenviar o mesmo lote não duplica e NÃO mexe em
 // read_at/saved/file_path (essas colunas não vão no payload). Auth = a do app (o coletor usa Basic).
 // Itens mais velhos que a retenção (KEEP_DAYS) são ignorados, e cada chamada dispara a limpeza.
@@ -33,6 +34,7 @@ export async function onRequestPost(context) {
       author: clip(it.author, 120),
       title, body: text,
       url: clip(it.url, 2000),
+      dup_group: clip(it.dup_group, 200) || null,   // sempre no payload: se deixou de ser repetida, volta a null
       file_size: Number.isFinite(+it.file_size) && +it.file_size > 0 ? Math.round(+it.file_size) : null,
       tickers: extractTickers(`${title || ""}\n${text || ""}`, valid),
     });
@@ -53,7 +55,7 @@ export async function onRequestPost(context) {
   await purgeOld(env);
   return json({
     ok: true, received: rows.length, skipped_old: skipped,
-    need_file: saved.filter((x) => x.kind === "doc" && !x.file_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
+    need_file: saved.filter((x) => (x.kind === "doc" || x.kind === "image") && !x.file_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
     need_thumb: saved.filter((x) => x.kind === "doc" && !x.thumb_path).map((x) => ({ id: x.id, ext_id: x.ext_id })),
   });
 }

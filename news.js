@@ -61,6 +61,18 @@ const CSS=`
 .ntk:hover{text-decoration:underline;}
 .nfile{font-family:'Space Grotesk','Inter',sans-serif;font-size:13px;font-weight:600;color:var(--accent-2);padding:3px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);}
 .nfile:hover{border-color:var(--accent);}
+.nimg-th{display:block;margin-top:8px;max-width:min(100%,300px);max-height:170px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);}
+.nitem.open .nimg-th{display:none;}
+.nimg{display:block;margin:0 0 14px;}
+.nimg img{display:block;max-width:100%;max-height:80vh;border-radius:10px;border:1px solid var(--border);}
+.nitem-title.mute{color:var(--text-mute);font-weight:500;}
+/* repetidas: a versão mais recente fica na lista com o contador; as outras abrem logo abaixo, recuadas */
+.ndup-btn{font:inherit;font-size:11.5px;font-weight:600;font-family:'Space Grotesk','Inter',sans-serif;cursor:pointer;padding:2px 8px;border-radius:6px;border:1px solid var(--worth);background:var(--worth-soft);color:var(--worth);}
+.ndups{margin:0 0 6px 54px;padding-left:14px;border-left:2px solid var(--worth);}
+.ndups-lbl{font-size:11.5px;color:var(--text-mute);padding:8px 0 0;font-family:'Space Grotesk','Inter',sans-serif;letter-spacing:.04em;text-transform:uppercase;}
+.ndups .nitem:last-child{border-bottom:0;}
+.ndups .nitem-body{padding-left:0;}
+@media (max-width:720px){.ndups{margin-left:8px;}}
 .nkind{font-size:11px;color:var(--text-mute);border:1px solid var(--border);border-radius:6px;padding:1px 6px;}
 .nstar{background:none;border:0;cursor:pointer;color:var(--text-mute);padding:2px;border-radius:8px;line-height:0;}
 .nstar:hover{color:var(--worth);}
@@ -81,7 +93,7 @@ const CSS=`
 }`;
 const st=document.createElement("style");st.textContent=CSS;document.head.appendChild(st);
 
-const N={items:[],more:false,loading:false,filter:"all",q:"",open:new Set(),seq:0,fii:null,read:null};
+const N={items:[],more:false,loading:false,filter:"all",q:"",open:new Set(),dupOpen:new Set(),dups:{},seq:0,fii:null,read:null};
 try{const f=localStorage.getItem("news.filter.v1");if(f)N.filter=f;}catch(e){}
 // O servidor só guarda ~3 dias (KEEP_DAYS em functions/_lib/news.js); o que tem estrela fica.
 const FILTERS=[["all","Todas"],["cart","Carteira"],["watch","Monitoradas"],["unread","Não lidas"],["saved","Salvas"],["doc","PDFs"]];
@@ -111,7 +123,7 @@ const plain=s=>String(s||"").replace(/https?:\/\/\S+/g,"").replace(/[*_~]/g,"").
 const STAR='<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l2.7 5.9 6.3.7-4.7 4.4 1.3 6.4L12 17.2 6.4 20.4l1.3-6.4L3 9.6l6.3-.7z" fill-opacity="var(--fo,0)"/></svg>';
 const KIND_LBL={link:"link",image:"imagem",doc:"PDF"};
 
-function itemHtml(it,mine){
+function itemHtml(it,mine,dupN){
   const d=new Date(it.published_at),hm=d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
   const exc=plain(it.body).slice(0,260);
   const onlyLink=it.url&&!exc;                      // mensagem que é só o link: o corpo vira o botão da fonte
@@ -123,13 +135,18 @@ function itemHtml(it,mine){
   // documento: com arquivo no storage vira link direto (abre o PDF em nova aba); sem arquivo, diz por quê
   const file=!isDoc?"":it.file_path?`<a class="nfile" data-file="${it.id}" href="/api/news-file/${it.id}" target="_blank" rel="noopener">Abrir PDF${mb?" · "+mb:""}</a>`
     :`<span class="nkind" title="Arquivos acima do limite do coletor (max_file_mb) ou ainda não baixados pelo WhatsApp Desktop não são guardados">${it.file_size>BIG?"grande demais ("+mb+") — abra no WhatsApp":"arquivo ainda não enviado"}</span>`;
-  const body=isDoc?"":(onlyLink?"":fmtBody(it.body||""))+src;
+  // imagem do grupo (gráfico, tabela): miniatura na linha fechada, inteira ao abrir (clique abre em nova aba)
+  const hasImg=it.kind==="image"&&it.file_path,imgUrl="/api/news-file/"+it.id;
+  const thumb=hasImg?`<img class="nimg-th" loading="lazy" decoding="async" src="${imgUrl}" alt="">`:"";
+  const full=hasImg?`<a class="nimg" href="${imgUrl}" target="_blank" rel="noopener" title="Abrir a imagem em nova aba"><img loading="lazy" decoding="async" src="${imgUrl}" alt=""></a>`:"";
+  const body=isDoc?"":full+(onlyLink?"":fmtBody(it.body||""))+src;
+  const ttl=it.title||exc.slice(0,110)||(it.kind==="image"?"Imagem sem legenda":"(sem título)");
   return `<article class="nitem${it.read_at?'':' unread'}${open?' open':''}" data-id="${it.id}">
     <div class="nitem-head">
       <span class="nitem-time">${hm}</span>
-      <div><div class="nitem-title">${esc(it.title||exc.slice(0,110)||"(sem título)")}</div>
-        ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}
-        ${(tks||kind||file)?`<div class="nitem-meta">${tks}${isDoc?file:kind}</div>`:""}</div>
+      <div><div class="nitem-title${it.title||exc?'':' mute'}">${esc(ttl)}</div>
+        ${exc?`<div class="nitem-exc">${esc(exc)}</div>`:""}${thumb}
+        ${(tks||kind||file||dupN)?`<div class="nitem-meta">${dupN?`<button class="ndup-btn" data-dup="${esc(it.dup_group)}" title="A mesma notícia chegou mais de uma vez (reenvio ou fontes diferentes). Nada foi removido: clique para ver as outras versões.">${dupN+1} versões ${N.dupOpen.has(it.dup_group)?"▾":"▸"}</button>`:""}${tks}${isDoc?file:kind}</div>`:""}</div>
       <button class="nstar${it.saved?' on':''}" style="--fo:${it.saved?1:0}" data-star="${it.id}" title="${it.saved?'Remover dos salvos':'Salvar para depois'}" aria-label="Salvar">${STAR}</button>
     </div>
     <div class="nitem-body">${body}</div>
@@ -150,6 +167,7 @@ function cardHtml(it){
     <div class="pcard-meta">${hm}${mb?" · "+mb:""}${it.file_path&&it.file_type!=="application/pdf"?" · baixar":""}</div>
   </article>`;
 }
+const allItems=()=>N.items.concat(Object.values(N.dups||{}));
 const docsWithFile=()=>N.items.filter(x=>x.kind==="doc"&&x.file_path&&x.file_type==="application/pdf");   // navegáveis no leitor
 function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
   document.querySelectorAll(`#newsList [data-doc="${it.id}"],#newsList .nitem[data-id="${it.id}"]`).forEach(el=>{el.classList.remove("unread");const d=el.querySelector(".pcard-new");if(d)d.remove();});
@@ -157,7 +175,7 @@ function markRead(it){if(it.read_at)return;it.read_at=new Date().toISOString();
 // Leitor lateral: o PDF abre à direita (viewer nativo do navegador num iframe) e a lista continua à vista.
 // Em tela estreita (<1000px) não há espaço p/ dividir: abre em nova aba.
 function openDoc(id){
-  const it=N.items.find(x=>x.id===id);if(!it)return;
+  const it=allItems().find(x=>x.id===id);if(!it)return;
   if(!it.file_path){if(typeof fiiToast==="function")fiiToast(it.file_size>BIG?"Arquivo grande demais para guardar — abra no WhatsApp":"Arquivo ainda não enviado pelo coletor");return;}
   markRead(it);
   // só PDF abre no leitor; planilhas e outros tipos o servidor entrega como download (nunca inline — ver news-file)
@@ -170,7 +188,7 @@ function openDoc(id){
 function closeDoc(){N.read=null;drawReader();document.querySelectorAll("#newsList .sel").forEach(el=>el.classList.remove("sel"));}
 function stepDoc(dir){const L=docsWithFile(),i=L.findIndex(x=>x.id===N.read),n=L[i+dir];if(i>=0&&n)openDoc(n.id);}
 function drawReader(){
-  const box=$("newsReader"),wrap=$("newsWrap"),it=N.read!=null&&N.items.find(x=>x.id===N.read);
+  const box=$("newsReader"),wrap=$("newsWrap"),it=N.read!=null&&allItems().find(x=>x.id===N.read);
   wrap.classList.toggle("reading",!!it);
   if(!it){N.read=null;box.hidden=true;box.innerHTML="";return;}
   const L=docsWithFile(),i=L.findIndex(x=>x.id===it.id);
@@ -209,11 +227,24 @@ function draw(){
       ||(N.q?"Nada encontrado para essa busca.":"Ainda não há notícias. Rode o coletor: python3 collector/whatsapp_news.py");
     box.innerHTML=`<div class="news-empty">${why}</div>`;return;}
   const mine=new Set([...cartTickers(),...watchTickers()]);
+  // Repetidas (dup_group, calculado pelo coletor): a versão mais recente aparece na lista com o contador
+  // "N versões"; as demais ficam logo abaixo dela, recolhidas — nenhuma some, só deixam de ocupar o feed.
+  const others={},inPage=new Set(N.items.map(x=>x.id));
+  if(!grid){
+    for(const it of N.items)if(it.dup_group)(others[it.dup_group]=others[it.dup_group]||[]).push(it);
+    for(const x of Object.values(N.dups||{}))if(!inPage.has(x.id)&&others[x.dup_group])others[x.dup_group].push(x);
+  }
+  const shown=new Set();
   let html="",last="";
   for(const it of N.items){
+    const g=!grid&&it.dup_group&&others[it.dup_group].length>1?others[it.dup_group]:null;
+    if(g&&shown.has(it.dup_group))continue;               // já saiu embaixo da versão principal
     const d=new Date(it.published_at),k=d.toDateString();
     if(k!==last){html+=(grid&&last?"</div>":"")+`<div class="news-day">${dayLabel(d)}</div>`+(grid?'<div class="pgrid">':"");last=k;}
-    html+=grid?cardHtml(it):itemHtml(it,mine);
+    if(grid){html+=cardHtml(it);continue;}
+    html+=itemHtml(it,mine,g?g.length-1:0);
+    if(g){shown.add(it.dup_group);
+      if(N.dupOpen.has(it.dup_group))html+=`<div class="ndups"><div class="ndups-lbl">Outras versões da mesma notícia</div>${g.filter(x=>x!==it).sort((a,b)=>a.published_at<b.published_at?1:-1).map(x=>itemHtml(x,mine,0)).join("")}</div>`;}
   }
   if(grid)html+="</div>";
   if(N.more)html+=`<div class="news-more"><button class="btn" id="newsMoreBtn">${N.loading?"Carregando…":"Carregar mais antigas"}</button></div>`;
@@ -238,6 +269,7 @@ async function load(append,keep){
     const r=await fetch("/api/news?"+p);if(!r.ok)throw new Error("HTTP "+r.status);
     const j=await r.json();if(seq!==N.seq)return;       // chegou resposta de um filtro antigo: descarta
     N.items=append?N.items.concat(j.items):j.items;N.more=!!j.more;
+    if(!append)N.dups={};(j.dups||[]).forEach(x=>{N.dups[x.id]=x;});   // versões repetidas fora da página/filtro
   }catch(e){if(seq!==N.seq)return;N.error="Não consegui carregar as notícias agora.";}
   N.loading=false;draw();
 }
@@ -281,8 +313,10 @@ function wire(){
     if(chip){N.filter=chip.dataset.nf;N.read=null;drawReader();try{localStorage.setItem("news.filter.v1",N.filter);}catch(_){}N.open.clear();load(false);return;}
     if(e.target.closest("#newsMoreBtn")){load(true);return;}
     if(e.target.closest("[data-refresh]")){refreshNews(true);return;}
+    const dp=e.target.closest("[data-dup]");
+    if(dp){const k=dp.dataset.dup;if(N.dupOpen.has(k))N.dupOpen.delete(k);else N.dupOpen.add(k);draw();return;}
     const star=e.target.closest("[data-star]");
-    if(star){const it=N.items.find(x=>x.id==star.dataset.star);if(!it)return;const was=it.saved;it.saved=!was;draw();patchItem(it.id,{saved:it.saved},()=>{it.saved=was;});return;}
+    if(star){const it=allItems().find(x=>x.id==star.dataset.star);if(!it)return;const was=it.saved;it.saved=!was;draw();patchItem(it.id,{saved:it.saved},()=>{it.saved=was;});return;}
     const nb=e.target.closest("[data-nrd]");
     if(nb){const a=nb.dataset.nrd;if(a==="close")closeDoc();else stepDoc(a==="next"?1:-1);return;}
     const fl=e.target.closest("[data-file]");            // documento numa lista (salvos): abre no leitor lateral
@@ -291,7 +325,7 @@ function wire(){
     if(card){openDoc(+card.dataset.doc);return;}
     if(e.target.closest("a"))return;                      // links (ticker, fonte) seguem o href
     const head=e.target.closest(".nitem-head");
-    if(head){const art=head.parentElement,id=+art.dataset.id,it=N.items.find(x=>x.id===id);if(!it)return;
+    if(head){const art=head.parentElement,id=+art.dataset.id,it=allItems().find(x=>x.id===id);if(!it)return;
       if(it.kind==="doc"){openDoc(id);return;}            // documento não tem corpo p/ expandir: abre no leitor
       if(N.open.has(id)){N.open.delete(id);art.classList.remove("open");return;}
       N.open.add(id);art.classList.add("open");
