@@ -175,8 +175,15 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   - *Coletor:* `local_file()` garante que o caminho vindo do banco fica dentro da pasta de mídia do
     WhatsApp (sem isso um caminho `../` subiria um arquivo qualquer do disco).
   - `href` de fonte só `http(s)`.
-- **Falta:** deploy + instalar o agente apontando p/ prod; apelidos de
-  empresa p/ casar por nome; card de notícias no detalhe da ação; newsletter por e-mail.
+- **Não testado ainda:** layout e arrastar por toque no celular; botão Atualizar a partir do site publicado
+  (o Chrome pode pedir permissão de "rede local"; o Safari pode bloquear http://127.0.0.1 a partir de https).
+- **Falta / ideias do usuário:** resumo diário por IA do que importa (carteira/monitoradas primeiro — precisa
+  de chave de API como secret; falta definir o formato) e transcrição dos áudios; **casar notícia por nome de
+  empresa** (lista de apelidos — os nomes de `stocks` são razões sociais da CVM), sem isso os filtros
+  Carteira/Monitoradas pegam pouco; card "Notícias sobre X" no detalhe da ação/FII e selo no screener;
+  notícias de texto no painel lateral (como os PDFs); "marcar tudo como lido"; título melhor p/ boletins
+  cujo 1º parágrafo é um cabeçalho genérico ("Radar Market Live"); newsletter por e-mail (mesma porta de
+  ingestão, outro `source`).
 
 ## Arquitetura (Cloudflare Pages + Functions)
 ```
@@ -203,6 +210,13 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
     _lib/fii.js, _lib/fii_data.js ← FIIs: curadoria+ISIN, universo gerado (brapi∩CVM) e VP/cota
     api/fiis.js, api/fii/[ticker].js, api/fii-dpu.js ← screener FII, detalhe, DPU em lote (Yahoo)
     api/fii-state.js, api/fii-premissa|fii-watchlist|fii-carteira/[ticker].js ← estado do usuário (FII)
+    _lib/news.js              ← notícias: tickers citados, retenção (KEEP_DAYS), Storage, orçamento
+    api/news.js, api/news/[id].js ← feed (filtros, busca, versões repetidas) / marcar lida-salva
+    api/news-ingest.js        ← POST: porta de entrada das notícias (upsert idempotente + limpeza)
+    api/news-file/[id].js     ← PUT/GET do arquivo e da capa (PDF, imagem, áudio, vídeo; Range → 206)
+  news.js                     ← front da aba Notícias (carregado sob demanda pelo index.html)
+  collector/                  ← roda NO MAC do usuário, não no Pages: whatsapp_news.py (coletor),
+                                dedupe.py (repetidas), agent.py (agente local 127.0.0.1) e install.sh
   backend/build_fii_universe.py ← gera _lib/fii_data.js (rodar mensalmente)
   backend/                    ← FastAPI legado (NÃO deployado)
 ```
@@ -231,6 +245,10 @@ novo da CVM. O projeto Supabase `divyval` é administrável pelo **MCP** (`list_
 
 Dados do usuário vivem em `premissa_atual` / `premissa_hist` / `watchlist` / `carteira` / `config`
 (ações) e `fii_premissa` / `fii_premissa_hist` / `fii_watchlist` / `fii_carteira` (FIIs; ver seção FIIs).
+**Notícias** ficam em **`news_item`** (`source`+`ext_id` únicos; `kind` text/link/image/doc/audio/video;
+`tickers[]`, `read_at`, `saved`, `file_path`/`file_size`/`file_type`, `thumb_path`, `dup_group`; RLS ligado)
+e os arquivos no **Supabase Storage**, bucket privado **`news-files`** — conteúdo descartável (3 dias), não
+entra em backup.
 A tabela **`carteira`** (`ticker` PK, `quantidade`, `preco_medio`, `updated_at`; RLS ligado) guarda as
 posições do usuário — uma linha por ativo, upsert por ticker.
 `buildStocks()` (`_lib/db.js`) monta o screener: fundamentos de `stocks` + override da premissa
@@ -253,10 +271,16 @@ usuário edita** (`modelo`, classificação, `tags`) porque nada é re-semeado e
 No ar em **https://divyval.pages.dev** (Cloudflare Pages, free, **~zero cold start**; a senha é o secret `APP_PASSWORD` — **nunca escrever a senha neste arquivo: o repo é público**).
 Projeto `divyval`, account `b7345f757a0fc365da5dcdea7a033db5` (`wrangler` já logado como
 `henriquespencer11@gmail.com`). Deploy é **manual, direct-upload** (NÃO tem git-integration ainda →
-push no GitHub **não** redeploya sozinho):
+push no GitHub **não** redeploya sozinho). **Ordem obrigatória (regra do usuário, dez/2026): primeiro o
+GitHub, depois produção** — e o deploy sai de um **export limpo do git**, não da pasta de trabalho:
 ```bash
-npx wrangler pages deploy . --project-name=divyval --branch=main --commit-dirty=true   # na raiz do repo
+git push origin main                                  # 1. o GitHub é o registro do que está no ar
+D=$(mktemp -d) && git archive main | tar -x -C "$D"   # 2. só o que está commitado (sem .dev.vars, sem WIP)
+(cd "$D" && npx wrangler pages deploy . --project-name=divyval --branch=main --commit-dirty=true)
 ```
+Antes do push, revisar o que sobe (repo **público**): nada de senha, chave, JID/nome do grupo de WhatsApp
+nem dado pessoal — olhando também mensagens de commit e commits intermediários. Depois do deploy, conferir
+sem login: `/` → 303 p/ `/login`; `/api/*` → 401; `/.dev.vars`, `/wrangler.toml`, `/collector/*` → 404.
 > **Trocar um secret exige redeploy** pra a Function pegar (um deploy que correu antes do secret
 > propagar já serviu dado errado). Secrets: `wrangler pages secret put NOME --project-name=divyval`.
 
@@ -272,7 +296,7 @@ descoberto em out/2026: **`GET /.dev.vars` devolvia o arquivo real**, com a `SUP
 permanente e total do banco (e trocar a senha do app **não** invalida a service key).
 **Fix (duas camadas, não remover nenhuma):**
 1. **`_middleware.js` bloqueia antes de tudo** (`BLOCKED`/`isBlocked`, 404 mesmo autenticado):
-   dotfiles na raiz, `wrangler.toml`, `backend/`, `keepalive/`, `cvm_base/`, e extensões
+   dotfiles na raiz, `wrangler.toml`, `backend/`, `keepalive/`, `cvm_base/`, `collector/`, e extensões
    `.py/.toml/.db/.bak/.sql/.env/.dev.vars/.log/.lock`, `package*.json`.
 2. **`.assetsignore`** na raiz, p/ nem subir esses arquivos.
 Ao criar pasta nova na raiz com segredo/fonte, **acrescente nos dois**. Conferir após deploy:
@@ -477,6 +501,8 @@ Pesos e concentração vêm do **valor de mercado** (`qtd × preço ao vivo`). C
   (GET lista; POST upsert `{quantidade, preco_medio}`; DELETE), `/api/stocks/{ticker}`
   (PATCH/DELETE), `/api/macro` (Selic + IPCA-12m do BCB), FIIs: `/api/fiis`, `/api/fii/{ticker}`,
   `/api/fii-dpu?t=…`, `/api/fii-state`, `/api/fii-premissa|fii-watchlist|fii-carteira/{ticker}`.
+  Notícias: `/api/news` (GET feed), `/api/news/{id}` (PATCH lida/salva), `/api/news-ingest` (POST do
+  coletor), `/api/news-file/{id}[?thumb=1]` (PUT do coletor / GET do arquivo ou capa).
   Cache no edge (preços 15 min, histórico 30 min, macro 12h, proventos de FII 6h).
 - O gráfico de preços tem **seleção por clique-e-arrasto** (mostra a variação % entre dois pontos).
 - O frontend cai nos dados de exemplo embutidos se as Functions estiverem fora. O `bootstrap`
