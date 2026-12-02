@@ -87,8 +87,15 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   (vira rascunho; chaves ausentes voltam ao padrão). **Sem margem-input nem preço-teto** em FII
   (removidos junto com o das ações); `msafe` segue como leitura calculada.
 
-## Notícias (aba `#/noticias`, branch `noticias`, dez/2026 — NÃO está em prod)
-Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos citados com carteira/monitoradas.
+## Notícias (aba `#/noticias`, EM PROD desde 02/dez/2026)
+> Deploy feito a partir de um **export limpo do git** (`git archive main | tar -x -C <pasta>` + `wrangler pages
+> deploy` nessa pasta), não do diretório de trabalho — assim nem arquivo local (config do coletor, `.dev.vars`)
+> nem alteração não commitada vai junto. Vale repetir esse jeito nos próximos deploys.
+> **Estado em 02/dez/2026:** coletor aponta p/ produção com a senha no Keychain e o agente está instalado
+> (`collector/install.sh`); na 1ª execução como serviço o macOS pede permissão p/ o Python acessar a pasta
+> Documentos e os dados do WhatsApp — sem o "Permitir" do usuário o agente fica parado sem logar nada.
+> **Regra do usuário: nada vai p/ produção sem antes estar no GitHub** (push e depois deploy), sempre
+> revisando o que sobe (o repo é público: nada de senha, JID/nome do grupo, chave ou dado pessoal).
 - **Fonte atual: grupo de WhatsApp, lido do banco LOCAL do WhatsApp Desktop** (macOS,
   `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite`, aberto `mode=ro`).
   Nada se conecta ao WhatsApp (zero risco de ban) — escolha do usuário em vez de Baileys/Evolution API.
@@ -152,7 +159,7 @@ Leitor das fontes de notícia do usuário dentro do app, cruzando os ativos cita
   a aba — `refreshNews` em `news.js`, `POST /refresh` + polling de `GET /status`) **ou** a cada
   `interval_min` (60) p/ o celular não ficar defasado. Instalação como serviço: **`collector/install.sh`**
   (LaunchAgent `dev.divyval.news-agent`, log em `~/Library/Logs/divyval-news-agent.log`; `uninstall`
-  remove). **Ainda NÃO instalado** — depende do deploy e de o usuário gravar a senha no Keychain. No celular
+  remove). No celular
   não há agente: a tela mostra o que já foi coletado; a tentativa automática só ocorre onde o agente já
   respondeu (flag `news.agent.v1`), p/ o navegador do celular não pedir permissão de rede local à toa.
 - **Segurança (não afrouxar):**
