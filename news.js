@@ -328,18 +328,28 @@ function draw(){
     for(const x of Object.values(N.dups||{}))if(!inPage.has(x.id)&&others[x.dup_group])others[x.dup_group].push(x);
   }
   const shown=new Set();
+  // "Salvas" mistura notícias e documentos: os PDFs do dia saem como grade de capas (igual ao filtro PDFs),
+  // acima das notícias do mesmo dia. O marcador guarda o lugar da grade até o dia terminar.
+  const mixed=N.filter==="saved",dayCards=[];
   let html="",last="";
   for(const it of N.items){
+    if(mixed&&it.kind==="doc"){
+      const d=new Date(it.published_at),k=d.toDateString();
+      if(k!==last){html+=`<div class="news-day">${dayLabel(d)}</div>\u0000${dayCards.length}\u0000`;dayCards.push("");last=k;}
+      dayCards[dayCards.length-1]+=cardHtml(it);continue;
+    }
     const g=!grid&&it.dup_group&&others[it.dup_group].length>1?others[it.dup_group]:null;
     if(g&&shown.has(it.dup_group))continue;               // já saiu embaixo da versão principal
     const d=new Date(it.published_at),k=d.toDateString();
-    if(k!==last){html+=(grid&&last?"</div>":"")+`<div class="news-day">${dayLabel(d)}</div>`+(grid?'<div class="pgrid">':"");last=k;}
+    if(k!==last){html+=(grid&&last?"</div>":"")+`<div class="news-day">${dayLabel(d)}</div>`+(grid?'<div class="pgrid">':"");last=k;
+      if(mixed){html+=`\u0000${dayCards.length}\u0000`;dayCards.push("");}}
     if(grid){html+=cardHtml(it);continue;}
     html+=itemHtml(it,mine,g?g.length-1:0);
     if(g){shown.add(it.dup_group);
       if(N.dupOpen.has(it.dup_group))html+=`<div class="ndups"><div class="ndups-lbl">Outras versões da mesma notícia</div>${g.filter(x=>x!==it).sort((a,b)=>a.published_at<b.published_at?1:-1).map(x=>itemHtml(x,mine,0,true)).join("")}</div>`;}
   }
   if(grid)html+="</div>";
+  if(mixed)html=html.replace(/\u0000(\d+)\u0000/g,(_,i)=>dayCards[i]?`<div class="pgrid">${dayCards[i]}</div>`:"");
   if(N.more)html+=`<div class="news-more"><button class="btn" id="newsMoreBtn">${N.loading?"Carregando…":"Carregar mais antigas"}</button></div>`;
   box.innerHTML=html;
   if(N.read!=null)drawReader();                          // mantém barra (estrela, posição) em dia; fecha se o doc saiu da lista
