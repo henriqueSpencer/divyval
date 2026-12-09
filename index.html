@@ -918,7 +918,7 @@ button{font-family:inherit;}
         <!-- gráfico -->
         <div class="card card-pad" id="chartCard">
           <div class="chart-head">
-            <div class="card-title" style="margin:0;">Preço · fechamento diário</div>
+            <div class="card-title" style="margin:0;" id="chartTitle">Preço · fechamento diário</div>
             <div class="periods" id="periods"></div>
           </div>
           <div class="chart-wrap" id="chartWrap"></div>
@@ -1822,21 +1822,49 @@ function loadPriceHistory(ticker){
     renderChart();
   }).catch(()=>{histState[ticker]="empty";renderChart();});
 }
-const PERIODS=[["1M",30],["3M",90],["6M",180],["1A",365],["5A",1300]];
-function renderPeriods(){$("periods").innerHTML=PERIODS.map(([l,d])=>`<button class="period${d===chartState.period?' active':''}" data-d="${d}">${l}</button>`).join("");}
+/* Intradiário (1D = hoje a cada 5 min · 1S = 5 pregões a cada 30 min): série própria do Yahoo, por ticker|range.
+   Compartilhado entre o gráfico das ações e o dos FIIs. Cópia local vale 5 min; vencida, recarrega por baixo. */
+const INTRA={1:"1d",7:"5d"};            // período do botão (dias) -> range da API
+const intraSeries={}, intraState={}, intraFail={};    // "TICKER|range" -> {at, data:[{t,c}]} · 'loading'|'ok'|'empty'
+function intraData(tk,period,redraw){
+  const k=tk+"|"+INTRA[period], hit=intraSeries[k];
+  // "empty" não tenta de novo sozinho (o redraw chamaria isto em laço); só após 1 min, numa nova visita ao período
+  const stale=!hit||Date.now()-hit.at>5*60*1000, failed=intraFail[k]&&Date.now()-intraFail[k]<60*1000;
+  if(stale&&!failed&&intraState[k]!=="loading"){
+    intraState[k]="loading";intraFail[k]=0;
+    fetch(`/api/history/${tk}?range=${INTRA[period]}`).then(r=>r.ok?r.json():null).then(d=>{
+      if(d&&d.series&&d.series.length>1){intraSeries[k]={at:Date.now(),data:d.series.map(a=>({t:new Date(a[0]),c:a[1]}))};intraState[k]="ok";}
+      else{intraState[k]=hit?"ok":"empty";intraFail[k]=Date.now();}   // falhou mas já havia série: fica com a que tem
+      redraw();
+    }).catch(()=>{intraState[k]=hit?"ok":"empty";intraFail[k]=Date.now();redraw();});
+  }
+  return hit?hit.data:null;
+}
+const chartHM=t=>t.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+function chartAxisLabel(t,period){
+  if(period===1)return chartHM(t);
+  if(period===7)return t.toLocaleDateString("pt-BR",{weekday:"short",day:"numeric"}).replace(".","");
+  return t.toLocaleDateString("pt-BR",{month:"short",year:"2-digit"});
+}
+const chartTipLabel=(t,period)=>INTRA[period]?t.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" "+chartHM(t):t.toLocaleDateString("pt-BR");
+const chartTitle=period=>period===1?"Preço · hoje, a cada 5 min":period===7?"Preço · semana, a cada 30 min":"Preço · fechamento diário";
+const PERIODS=[["1D",1],["1S",7],["1M",30],["3M",90],["6M",180],["1A",365],["5A",1300]];
+function renderPeriods(){const ct=$("chartTitle");if(ct)ct.textContent=chartTitle(chartState.period);$("periods").innerHTML=PERIODS.map(([l,d])=>`<button class="period${d===chartState.period?' active':''}" data-d="${d}">${l}</button>`).join("");}
 function renderChart(){
   if(!chartState.ticker||$("chartCard").style.display==="none")return;
   const wrap=$("chartWrap");
   const W=Math.max(280,Math.round(wrap.clientWidth||900));
   const H=Math.round(Math.max(190,Math.min(300,W*0.34)));
-  const full=realSeries[chartState.ticker];
+  const per=chartState.period, intra=!!INTRA[per];
+  const full=intra?intraData(chartState.ticker,per,renderChart):realSeries[chartState.ticker];
   if(!full||!full.length){   // sem série real: NUNCA inventamos — mostra estado honesto
-    const msg=histState[chartState.ticker]==="empty"?"Sem histórico de preço disponível para esta ação.":"Carregando histórico…";
+    const msg=intra?(intraState[chartState.ticker+"|"+INTRA[per]]==="empty"?"Sem cotações intradiárias disponíveis para esta ação.":"Carregando cotações…")
+      :histState[chartState.ticker]==="empty"?"Sem histórico de preço disponível para esta ação.":"Carregando histórico…";
     wrap.innerHTML=`<div style="height:${H}px;display:flex;align-items:center;justify-content:center;color:var(--text-mute);font-size:14px;text-align:center;padding:0 16px">${msg}</div>`;
     return;
   }
-  const data=full.slice(-Math.min(chartState.period,full.length));
-  const fair=chartState.fair;
+  const data=intra?full:full.slice(-Math.min(per,full.length));
+  const fair=intra?NaN:chartState.fair;   // no intradiário a linha do justo achataria o movimento do dia
   const ys=data.map(d=>d.c).concat(isFinite(fair)?[fair]:[]);
   let min=Math.min(...ys),max=Math.max(...ys);const pad=(max-min)*0.08||1;min-=pad;max+=pad;
   const L=8,T=10,B=22,R=W<520?46:56,fs=W<420?12:11;
@@ -1849,7 +1877,7 @@ function renderChart(){
     yt+=`<line x1="${L}" x2="${(W-R).toFixed(1)}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--border-2)"/>`+
         `<text x="${(W-R+6).toFixed(1)}" y="${(yy+3).toFixed(1)}" fill="var(--text-mute)" font-size="${fs}">${brl(v).replace("R$ ","")}</text>`;}
   const n=data.length,nx=W<520?3:5,xi=[];for(let g=0;g<nx;g++)xi.push(Math.round(g/(nx-1)*(n-1)));
-  let xt="";xi.forEach(i=>{const lab=data[i].t.toLocaleDateString("pt-BR",{month:"short",year:"2-digit"});
+  let xt="";xi.forEach(i=>{const lab=chartAxisLabel(data[i].t,per);
     const anchor=i===0?"start":i===n-1?"end":"middle";
     xt+=`<text x="${x(i).toFixed(1)}" y="${H-6}" fill="var(--text-mute)" font-size="${fs}" text-anchor="${anchor}">${lab}</text>`;});
   wrap.innerHTML=`
@@ -1876,7 +1904,7 @@ function renderChart(){
     cross.setAttribute("x1",cx);cross.setAttribute("x2",cx);cross.setAttribute("opacity","0.5");
     cdot.setAttribute("cx",cx);cdot.setAttribute("cy",cy);cdot.setAttribute("opacity","1");
     tip.style.opacity="1";tip.style.left=(cx/W*100)+"%";tip.style.top=(cy/H*100)+"%";
-    tip.innerHTML=`<b>${brl(data[i].c)}</b><br>${data[i].t.toLocaleDateString("pt-BR")}`;
+    tip.innerHTML=`<b>${brl(data[i].c)}</b><br>${chartTipLabel(data[i].t,per)}`;
   };
   const hide=()=>{cross.setAttribute("opacity","0");cdot.setAttribute("opacity","0");tip.style.opacity="0";};
   hit.addEventListener("mousemove",move);hit.addEventListener("mouseleave",hide);
@@ -1894,7 +1922,7 @@ function renderChart(){
     selbadge.className="tip selbadge "+(up?"up":"down");selbadge.style.opacity="1";
     selbadge.style.left=(mid/W*100)+"%";selbadge.style.top=((T+2)/H*100)+"%";
     selbadge.innerHTML=`<b>${pct>=0?"+":""}${pct.toFixed(2)}%</b><br><span style="font-size:11px;color:var(--text-mute)">`
-      +`${c1-c0>=0?"+":""}${brl(c1-c0)} · ${data[lo].t.toLocaleDateString("pt-BR")} → ${data[hi].t.toLocaleDateString("pt-BR")}</span>`;};
+      +`${c1-c0>=0?"+":""}${brl(c1-c0)} · ${chartTipLabel(data[lo].t,per)} → ${chartTipLabel(data[hi].t,per)}</span>`;};
   let drag=null;
   const dStart=ev=>{if(ev.button!==undefined&&ev.button!==0)return;if(ev.preventDefault)ev.preventDefault();drag=idxAt(ev);clearSel();};
   const dMove=ev=>{if(drag===null)return;drawSel(drag,idxAt(ev));};
@@ -3506,8 +3534,8 @@ function toggleFiiWatch(tk){
 /* ---------- gráfico de preço (mesmo UX do index; ids próprios p/ não colidir) ---------- */
 let fiiChart={ticker:null,fair:0,period:365};
 const fiiSeries={}, fiiHist={};
-const FII_PERIODS=[["1M",30],["3M",90],["6M",180],["1A",365],["5A",1300]];
-function fiiRenderPeriods(){const p=$("fiiPeriods");if(!p)return;
+const FII_PERIODS=[["1D",1],["1S",7],["1M",30],["3M",90],["6M",180],["1A",365],["5A",1300]];
+function fiiRenderPeriods(){const p=$("fiiPeriods");if(!p)return;const ct=$("fiiChartTitle");if(ct)ct.textContent=chartTitle(fiiChart.period);
   p.innerHTML=FII_PERIODS.map(([l,d])=>`<button class="period${d===fiiChart.period?' active':''}" data-d="${d}">${l}</button>`).join("");
   p.querySelectorAll(".period").forEach(b=>b.onclick=()=>{fiiChart.period=+b.dataset.d;fiiRenderPeriods();fiiRenderChart();});}
 function fiiLoadHistory(tk){
@@ -3520,10 +3548,12 @@ function fiiLoadHistory(tk){
 function fiiRenderChart(){
   const wrap=$("fiiChartWrap");if(!wrap||!fiiChart.ticker)return;
   const W=Math.max(280,Math.round(wrap.clientWidth||900)), H=Math.round(Math.max(190,Math.min(300,W*0.34)));
-  const full=fiiSeries[fiiChart.ticker];
-  if(!full||!full.length){const msg=fiiHist[fiiChart.ticker]==="empty"?"Sem histórico de preço disponível para este fundo.":"Carregando histórico…";
+  const per=fiiChart.period, intra=!!INTRA[per];
+  const full=intra?intraData(fiiChart.ticker,per,fiiRenderChart):fiiSeries[fiiChart.ticker];
+  if(!full||!full.length){const msg=intra?(intraState[fiiChart.ticker+"|"+INTRA[per]]==="empty"?"Sem cotações intradiárias disponíveis para este fundo.":"Carregando cotações…")
+      :fiiHist[fiiChart.ticker]==="empty"?"Sem histórico de preço disponível para este fundo.":"Carregando histórico…";
     wrap.innerHTML=`<div style="height:${H}px;display:flex;align-items:center;justify-content:center;color:var(--text-mute);font-size:14px;text-align:center;padding:0 16px">${msg}</div>`;return;}
-  const data=full.slice(-Math.min(fiiChart.period,full.length)), fair=fiiChart.fair;
+  const data=intra?full:full.slice(-Math.min(per,full.length)), fair=intra?NaN:fiiChart.fair;
   const ys=data.map(d=>d.c).concat(isFinite(fair)?[fair]:[]);
   let min=Math.min(...ys),max=Math.max(...ys);const pad=(max-min)*0.08||1;min-=pad;max+=pad;
   const L=8,T=10,B=22,R=W<520?46:56,fs=W<420?12:11;
@@ -3533,7 +3563,7 @@ function fiiRenderChart(){
   let yt="";for(let g=0;g<=3;g++){const v=min+pad+(max-min-2*pad)*g/3,yy=y(v);
     yt+=`<line x1="${L}" x2="${(W-R).toFixed(1)}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--border-2)"/><text x="${(W-R+6).toFixed(1)}" y="${(yy+3).toFixed(1)}" fill="var(--text-mute)" font-size="${fs}">${brl(v).replace("R$ ","")}</text>`;}
   const n=data.length,nx=W<520?3:5,xi=[];for(let g=0;g<nx;g++)xi.push(Math.round(g/(nx-1)*(n-1)));
-  let xt="";xi.forEach(i=>{const lab=data[i].t.toLocaleDateString("pt-BR",{month:"short",year:"2-digit"}),anchor=i===0?"start":i===n-1?"end":"middle";
+  let xt="";xi.forEach(i=>{const lab=chartAxisLabel(data[i].t,per),anchor=i===0?"start":i===n-1?"end":"middle";
     xt+=`<text x="${x(i).toFixed(1)}" y="${H-6}" fill="var(--text-mute)" font-size="${fs}" text-anchor="${anchor}">${lab}</text>`;});
   wrap.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px" id="fiiSvg">
       <defs><linearGradient id="fiiGArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.18"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
@@ -3550,7 +3580,7 @@ function fiiRenderChart(){
   const idxAt=ev=>{const rect=svg.getBoundingClientRect();const cx=ev.touches&&ev.touches[0]?ev.touches[0].clientX:ev.clientX;let i=Math.round(((cx-rect.left)/rect.width*W-L)/(W-L-R)*(data.length-1));return Math.max(0,Math.min(data.length-1,i));};
   const move=ev=>{const i=idxAt(ev),cx=x(i),cy=y(data[i].c);cross.setAttribute("x1",cx);cross.setAttribute("x2",cx);cross.setAttribute("opacity","0.5");
     cdot.setAttribute("cx",cx);cdot.setAttribute("cy",cy);cdot.setAttribute("opacity","1");tip.style.opacity="1";tip.style.left=(cx/W*100)+"%";tip.style.top=(cy/H*100)+"%";
-    tip.innerHTML=`<b>${brl(data[i].c)}</b><br>${data[i].t.toLocaleDateString("pt-BR")}`;};
+    tip.innerHTML=`<b>${brl(data[i].c)}</b><br>${chartTipLabel(data[i].t,per)}`;};
   const hide=()=>{cross.setAttribute("opacity","0");cdot.setAttribute("opacity","0");tip.style.opacity="0";};
   hit.addEventListener("mousemove",move);hit.addEventListener("mouseleave",hide);hit.addEventListener("touchstart",move,{passive:true});hit.addEventListener("touchmove",move,{passive:true});
   const selband=$("fiiSelband"),selL=$("fiiSelL"),selR=$("fiiSelR"),selbadge=$("fiiSelbadge");
@@ -3560,7 +3590,7 @@ function fiiRenderChart(){
     selL.setAttribute("x1",x(a).toFixed(1));selL.setAttribute("x2",x(a).toFixed(1));selL.setAttribute("opacity","0.7");selR.setAttribute("x1",x(b).toFixed(1));selR.setAttribute("x2",x(b).toFixed(1));selR.setAttribute("opacity","0.7");
     const c0=data[a].c,c1=data[b].c,p=(c1-c0)/c0*100,up=c1>=c0,mid=(xa+xb)/2;
     selbadge.className="tip selbadge "+(up?"up":"down");selbadge.style.opacity="1";selbadge.style.left=(mid/W*100)+"%";selbadge.style.top=((T+2)/H*100)+"%";
-    selbadge.innerHTML=`<b>${p>=0?"+":""}${p.toFixed(2)}%</b><br><span style="font-size:11px;color:var(--text-mute)">${c1-c0>=0?"+":""}${brl(c1-c0)} · ${data[lo].t.toLocaleDateString("pt-BR")} → ${data[hi].t.toLocaleDateString("pt-BR")}</span>`;};
+    selbadge.innerHTML=`<b>${p>=0?"+":""}${p.toFixed(2)}%</b><br><span style="font-size:11px;color:var(--text-mute)">${c1-c0>=0?"+":""}${brl(c1-c0)} · ${chartTipLabel(data[lo].t,per)} → ${chartTipLabel(data[hi].t,per)}</span>`;};
   let drag=null;
   const dStart=ev=>{if(ev.button!==undefined&&ev.button!==0)return;if(ev.preventDefault)ev.preventDefault();drag=idxAt(ev);clearSel();};
   const dMove=ev=>{if(drag===null)return;drawSel(drag,idxAt(ev));};
@@ -3639,7 +3669,7 @@ function drawFiiDetail(f,loading){
         <p class="box-lead" style="margin:10px 0 0;">${ml.desc}</p>
       </div>
       <div class="card card-pad">
-        <div class="chart-head"><div class="card-title" style="margin:0;">Preço · fechamento diário</div><div class="periods" id="fiiPeriods"></div></div>
+        <div class="chart-head"><div class="card-title" style="margin:0;" id="fiiChartTitle">Preço · fechamento diário</div><div class="periods" id="fiiPeriods"></div></div>
         <div class="chart-wrap" id="fiiChartWrap"></div>
         <div class="chart-legend"><span><i style="border-color:var(--accent)"></i>Preço</span><span><i style="border-color:var(--text-mute);border-top-style:dashed"></i>Preço justo</span></div>
       </div>
@@ -3724,13 +3754,21 @@ function buildFiiPrem(f){
       const linked=FII_LINKED.has(key), locked=linked&&raw[key]==null;   // padrão = sem override
       const rv=(v==null?min:(isPct?v*100:v));
       const chk=linked?` <label class="chk"><input type="checkbox" data-fdef="${key}" ${locked?'checked':''}><span id="fdl_${key}">padrão (${fmtFiiPrem(key,fiiGlobalOf(key),isPct)})</span></label>`:"";
-      return `<div class="field${locked?' locked':''}" data-scope="${scope}"${hide}><label>${lbl}${chk}</label><span class="val num" id="fpv_${key}">${fmtFiiPrem(key,v,isPct)}</span><input type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${rv}" ${locked?'disabled':''}></div>`;}
+      const eq=key==="pvp"?` <button type="button" class="ipca-auto" id="fiiPvpEq" style="margin:0 0 0 6px;padding:2px 6px" title="Usar o P/VP de entrada como P/VP de saída (premissa conservadora: o múltiplo não se expande)">= entrada</button>`:"";
+      return `<div class="field${locked?' locked':''}" data-scope="${scope}"${hide}><label>${lbl}${eq}${chk}</label><span class="val num" id="fpv_${key}">${fmtFiiPrem(key,v,isPct)}</span><input type="range" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${rv}" ${locked?'disabled':''}></div>`;}
     const pill=key==="pvpIn"&&pr.pvpSource?` <label class="chk" style="cursor:default">${pr.pvpSource==="cvm"?`<span class="srcpill estimado" style="text-transform:none">CVM ${pr.vpRef||""}</span>`:`<span class="srcpill manual">manual</span>`}</label>`:"";
     return `<div class="field wide" data-scope="${scope}"${hide}><label>${lbl}${pill}</label><input type="number" data-k="${key}" data-num="1" inputmode="decimal" value="${v!=null?(key==='pvpIn'?String(+(+v).toFixed(2)):fnum(v)):''}" step="${step}" placeholder="${key==='pvpIn'?'preço ÷ VP/cota':'—'}"></div>`;};
   let html="";FII_PREM_CTRLS.forEach(c=>{if(c[0]==="N")html+=`<div class="asm-group" data-scope="r1"${model!=="r1"?' style="display:none"':''}>saída no ano N · vira preço pelo P/VP</div>`;html+=field(c);});
   box.innerHTML=html;
   box.querySelectorAll("input[type=range]").forEach(inp=>inp.oninput=()=>{if(inp.disabled)return;const k=inp.dataset.k,c=FII_PREM_CTRLS.find(x=>x[0]===k),isPct=c[6];let val=+inp.value;if(isPct)val/=100;$("fpv_"+k).textContent=fmtFiiPrem(k,val,isPct);setFiiDraft(f,k,val);});
   box.querySelectorAll("input[data-num]").forEach(inp=>inp.oninput=()=>{const k=inp.dataset.k,raw=inp.value.replace(",",".").trim();setFiiDraft(f,k,raw===""?null:+raw);});
+  // botão "= entrada": P/VP de saída = P/VP de entrada efetivo (CVM ou manual) → vira override (desmarca "padrão")
+  const eqb=$("fiiPvpEq");if(eqb)eqb.onclick=()=>{
+    const pin=fiiPrem(f).pvpIn;if(!(pin>0)){fiiToast("Sem P/VP de entrada para copiar");return;}
+    const v=Math.round(pin*100)/100,fld=eqb.closest(".field"),sl=fld.querySelector("input[type=range]"),cb=fld.querySelector("input[data-fdef]");
+    if(cb)cb.checked=false;sl.disabled=false;fld.classList.remove("locked");sl.value=v;$("fpv_pvp").textContent=fmtFiiPrem("pvp",v,false);
+    setFiiDraft(f,"pvp",v);
+  };
   // checkbox "padrão": marcar → remove o override (volta ao global, trava); desmarcar → cria override = global (destrava)
   box.querySelectorAll("input[data-fdef]").forEach(cb=>cb.onchange=()=>{
     const k=cb.dataset.fdef,c=FII_PREM_CTRLS.find(x=>x[0]===k),isPct=c[6],fld=cb.closest(".field"),sl=fld.querySelector("input[type=range]");

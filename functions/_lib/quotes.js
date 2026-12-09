@@ -72,8 +72,14 @@ export async function getMissingPrices(tickers, context) {
   return out;
 }
 
-// Série diária de fechamento p/ o gráfico. Cache de 30 min por (ticker,range).
+// Série de fechamento p/ o gráfico. Diária por padrão (cache de 30 min por ticker+range); os ranges
+// curtos são intradiários: "1d" = pregão de hoje a cada 5 min, "5d" = 5 pregões a cada 30 min (cache 5 min).
+// O range vem da query string: só passa o que está na lista (o resto cai em 5y).
+const HIST_RANGES = { "1d": "5m", "5d": "30m", "1mo": "1d", "3mo": "1d", "6mo": "1d", "1y": "1d", "2y": "1d", "5y": "1d", "10y": "1d", max: "1d" };
 export async function getHistory(ticker, range, context) {
+  if (!Object.prototype.hasOwnProperty.call(HIST_RANGES, range)) range = "5y";
+  const interval = HIST_RANGES[range];
+  const ttl = interval === "1d" ? 1800 : 300;
   const sym = ticker.toUpperCase() + ".SA";
   let cache = null;
   const cacheKey = new Request(`https://divyval.internal/hist/${sym}/${range}`);
@@ -82,7 +88,7 @@ export async function getHistory(ticker, range, context) {
     const hit = await cache.match(cacheKey);
     if (hit) return (await hit.json()).series;
   } catch (_) {}
-  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${sym}?range=${range}&interval=1d`;
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=${interval}`;
   const r = await fetch(u, { headers: { "User-Agent": UA } });
   if (!r.ok) throw new Error("yahoo " + r.status);
   const j = await r.json();
@@ -94,7 +100,7 @@ export async function getHistory(ticker, range, context) {
     if (cl[i] != null) series.push([ts[i] * 1000, Math.round(cl[i] * 100) / 100]);
   if (cache && series.length) {
     const body = new Response(JSON.stringify({ series }), {
-      headers: { "content-type": "application/json", "Cache-Control": "max-age=1800" },
+      headers: { "content-type": "application/json", "Cache-Control": "max-age=" + ttl },
     });
     context.waitUntil(cache.put(cacheKey, body));
   }

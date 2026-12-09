@@ -86,6 +86,8 @@ CSS (hero/verdict/medidor `.hg-*`, `.mode-toggle`, `.field`/slider, `.impl-row`,
   fundo): cada "Salvar" grava `{date, prem, fair, price, modelo}`; card no detalhe com **Aplicar**
   (vira rascunho; chaves ausentes voltam ao padrão). **Sem margem-input nem preço-teto** em FII
   (removidos junto com o das ações); `msafe` segue como leitura calculada.
+- **Botão "= entrada" no P/VP de saída** (`#fiiPvpEq`, dez/2026): copia o P/VP de entrada efetivo (CVM ou
+  manual) p/ o P/VP de saída, virando override (desmarca "padrão"); sem P/VP de entrada, só avisa.
 
 ## Notícias (aba `#/noticias`, EM PROD desde 02/dez/2026)
 > Deploy feito a partir de um **export limpo do git** (`git archive main | tar -x -C <pasta>` + `wrangler pages
@@ -309,7 +311,12 @@ usuário edita** (`modelo`, classificação, `tags`) porque nada é re-semeado e
   **379/379 com cotação** (o Yahoo do edge da CF não é bloqueado; confirmado). O que o Yahoo também
   não tiver fica `indisponível` (nunca inventa valor).
 - **Histórico (gráfico):** Yahoo chart `v8/finance/chart/{TICKER}.SA` per-ticker, sob demanda,
-  cache de **30 min**. Se o Yahoo falhar (ex.: bloqueio de IP), o front mostra série vazia com `erro`
+  cache de **30 min**. Os botões **1D** e **1S** (dez/2026, ações e FIIs) pedem série **intradiária**
+  pela mesma rota: `range=1d` = pregão de hoje a cada 5 min, `range=5d` = 5 pregões a cada 30 min, cache
+  de **5 min** (`HIST_RANGES` em `_lib/quotes.js` — range fora da lista cai em 5y). No front,
+  `intraData()`/`INTRA` (compartilhados pelos dois gráficos) guardam a série por 5 min; sem cotação mostra
+  aviso e **não tenta de novo em laço** (`intraFail`, 1 min). No intradiário a linha do preço justo some
+  (achataria o movimento do dia). Cotação do Yahoo p/ B3 tem ~15 min de atraso. Se o Yahoo falhar (ex.: bloqueio de IP), o front mostra série vazia com `erro`
   — degradação graciosa, não quebra a página.
 
 ## Deploy
