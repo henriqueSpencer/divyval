@@ -315,8 +315,8 @@ usuário edita** (`modelo`, classificação, `tags`) porque nada é re-semeado e
   pela mesma rota: `range=1d` = pregão de hoje a cada 5 min, `range=5d` = 5 pregões a cada 30 min, cache
   de **5 min** (`HIST_RANGES` em `_lib/quotes.js` — range fora da lista cai em 5y). No front,
   `intraData()`/`INTRA` (compartilhados pelos dois gráficos) guardam a série por 5 min; sem cotação mostra
-  aviso e **não tenta de novo em laço** (`intraFail`, 1 min). No intradiário a linha do preço justo some
-  (achataria o movimento do dia). Cotação do Yahoo p/ B3 tem ~15 min de atraso. Se o Yahoo falhar (ex.: bloqueio de IP), o front mostra série vazia com `erro`
+  aviso e **não tenta de novo em laço** (`intraFail`, 1 min). A linha do preço justo aparece também no intradiário
+  (pedido do usuário; chegou a ser escondida no 1D/1S e ele pediu de volta). Cotação do Yahoo p/ B3 tem ~15 min de atraso. Se o Yahoo falhar (ex.: bloqueio de IP), o front mostra série vazia com `erro`
   — degradação graciosa, não quebra a página.
 
 ## Deploy

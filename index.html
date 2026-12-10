@@ -1864,7 +1864,7 @@ function renderChart(){
     return;
   }
   const data=intra?full:full.slice(-Math.min(per,full.length));
-  const fair=intra?NaN:chartState.fair;   // no intradiário a linha do justo achataria o movimento do dia
+  const fair=chartState.fair;
   const ys=data.map(d=>d.c).concat(isFinite(fair)?[fair]:[]);
   let min=Math.min(...ys),max=Math.max(...ys);const pad=(max-min)*0.08||1;min-=pad;max+=pad;
   const L=8,T=10,B=22,R=W<520?46:56,fs=W<420?12:11;
@@ -3553,7 +3553,7 @@ function fiiRenderChart(){
   if(!full||!full.length){const msg=intra?(intraState[fiiChart.ticker+"|"+INTRA[per]]==="empty"?"Sem cotações intradiárias disponíveis para este fundo.":"Carregando cotações…")
       :fiiHist[fiiChart.ticker]==="empty"?"Sem histórico de preço disponível para este fundo.":"Carregando histórico…";
     wrap.innerHTML=`<div style="height:${H}px;display:flex;align-items:center;justify-content:center;color:var(--text-mute);font-size:14px;text-align:center;padding:0 16px">${msg}</div>`;return;}
-  const data=intra?full:full.slice(-Math.min(per,full.length)), fair=intra?NaN:fiiChart.fair;
+  const data=intra?full:full.slice(-Math.min(per,full.length)), fair=fiiChart.fair;
   const ys=data.map(d=>d.c).concat(isFinite(fair)?[fair]:[]);
   let min=Math.min(...ys),max=Math.max(...ys);const pad=(max-min)*0.08||1;min-=pad;max+=pad;
   const L=8,T=10,B=22,R=W<520?46:56,fs=W<420?12:11;
